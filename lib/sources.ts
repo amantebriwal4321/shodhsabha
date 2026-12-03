@@ -143,26 +143,33 @@ function wikiQueries(question: string): string[] {
   const terms = searchTerms(question);
   const names = question.match(/\b[A-Z][a-z]{3,}\b/g) ?? [];
   const acronyms = question.match(/\b[A-Z]{2,}\b/g) ?? [];
-  const queries = [terms, names.join(" "), acronyms.join(" "), question];
-  return [...new Set(queries.map((query) => collapse(query)).filter((query) => query.length > 2))].slice(0, 3);
+  const queries = [terms, acronyms.join(" "), names.join(" "), question];
+  // "UPI" alone finds the article, the full phrase finds the context.
+  if (acronyms.length) queries.splice(2, 0, `${acronyms[0]} ${terms.split(" ").slice(0, 2).join(" ")}`);
+  return [...new Set(queries.map((query) => collapse(query)).filter((query) => query.length > 2))].slice(0, 4);
 }
 
 export async function searchWikipedia(question: string): Promise<SourceDoc[]> {
   const titles: string[] = [];
-  for (const query of wikiQueries(question)) {
-    const searchUrl =
-      "https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&utf8=1&srlimit=3&srsearch=" +
-      encodeURIComponent(query);
-    const search = JSON.parse(await fetchText(searchUrl)) as {
-      query?: { search?: { title: string }[] };
-    };
-    for (const hit of search.query?.search ?? []) {
-      if (!titles.includes(hit.title)) titles.push(hit.title);
-    }
-    if (titles.length >= 3) break;
-  }
+  const found = await Promise.all(
+    wikiQueries(question).map(async (query) => {
+      try {
+        const searchUrl =
+          "https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&utf8=1&srlimit=3&srsearch=" +
+          encodeURIComponent(query);
+        const search = JSON.parse(await fetchText(searchUrl)) as {
+          query?: { search?: { title: string }[] };
+        };
+        return (search.query?.search ?? []).map((hit) => hit.title);
+      } catch {
+        return [];
+      }
+    }),
+  );
+  for (const list of found) for (const title of list) if (!titles.includes(title)) titles.push(title);
+  if (titles.length === 0) throw new Error("Wikipedia search returned nothing");
   const pages = await Promise.all(
-    titles.slice(0, 3).map(async (title, index) => {
+    titles.slice(0, 7).map(async (title) => {
       try {
         const url =
           "https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exchars=6000&redirects=1&format=json&titles=" +
@@ -174,20 +181,26 @@ export async function searchWikipedia(question: string): Promise<SourceDoc[]> {
         const text = collapse(page?.extract ?? "");
         if (!text) return null;
         const pageTitle = page?.title || title;
+        const excerpt = bestExcerpt(question, text, 420);
         return {
-          id: `wk${index + 1}`,
+          id: "wk",
           kind: "wikipedia" as const,
           title: pageTitle,
           url: "https://en.wikipedia.org/wiki/" + encodeURIComponent(pageTitle.replace(/ /g, "_")),
-          excerpt: bestExcerpt(question, text, 420),
+          excerpt,
           text,
+          rank: overlapRatio(question, `${pageTitle} ${excerpt}`),
         };
       } catch {
         return null;
       }
     }),
   );
-  return pages.filter((doc): doc is NonNullable<typeof doc> => doc !== null);
+  return pages
+    .filter((doc): doc is NonNullable<typeof doc> => doc !== null)
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, 4)
+    .map(({ rank, ...doc }, index) => ({ ...doc, id: `wk${index + 1}` }));
 }
 
 export async function searchEuropePmc(question: string): Promise<SourceDoc[]> {

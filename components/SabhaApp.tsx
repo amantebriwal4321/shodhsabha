@@ -122,8 +122,8 @@ function friendly(message: string): string {
 }
 
 function Meter({ value }: { value: number }) {
-  const band = value >= 70 ? "Well supported" : value >= 45 ? "Partly supported" : "Thin evidence";
-  const tone = value >= 70 ? "good" : value >= 45 ? "mid" : "low";
+  const band = value >= 75 ? "Well supported" : value >= 45 ? "Partly supported" : "Thin evidence";
+  const tone = value >= 75 ? "good" : value >= 45 ? "mid" : "low";
   return (
     <div className={`meter ${tone}`} role="img" aria-label={`Confidence ${value} out of 100, ${band}`}>
       <div className="meter-top">
@@ -134,7 +134,7 @@ function Meter({ value }: { value: number }) {
       <div className="meter-track">
         <i style={{ width: `${Math.max(3, value)}%` }} />
         <b style={{ left: "45%" }} />
-        <b style={{ left: "70%" }} />
+        <b style={{ left: "75%" }} />
       </div>
       <p className="meter-note">Share of quotes that matched the fetched text, less a penalty for a thin packet.</p>
     </div>
@@ -219,7 +219,7 @@ export function SabhaApp() {
       .then((payload: Health) => setHealth(payload))
       .catch(() => setHealth(null));
     const saved = window.localStorage.getItem("sabha-theme");
-    const initial = saved === "light" || saved === "dark" ? saved : window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    const initial = saved === "light" || saved === "dark" ? saved : "dark";
     setTheme(initial);
   }, []);
 

@@ -66,7 +66,9 @@ export function confidenceFrom(claims: Claim[], extraPenalty = 0, question?: str
     if (fit < 0.5) factor *= 0.78;
   }
   const score = Math.round(raw * factor * 100 - extraPenalty);
-  return Math.max(6, Math.min(90, score));
+  // Two sources or fewer is a thin packet, whatever the quote check says.
+  const cap = pool.length <= 2 ? 68 : 90;
+  return Math.max(6, Math.min(cap, score));
 }
 
 export function weakAgainstQuestion(question: string, claim: Claim): string | null {
