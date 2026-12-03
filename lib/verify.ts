@@ -25,8 +25,8 @@ export function verifyClaims(claims: Claim[], docs: SourceDoc[]): Claim[] {
         note: "URL was not in the fetched set.",
       };
     }
-    const hay = normalize(`${doc.text} ${doc.excerpt} ${doc.title}`);
-    const needle = normalize(claim.excerpt).slice(0, 180);
+    const hay = normalize(`${doc.text} ${doc.title}`);
+    const needle = normalize(claim.excerpt.replace(/…$/, "")).slice(0, 180);
     if (needle.length < 24) {
       return { ...claim, status: "partial", note: "Excerpt is too short to check cleanly." };
     }
@@ -59,7 +59,12 @@ export function confidenceFrom(claims: Claim[], extraPenalty = 0, question?: str
   };
   const raw = pool.reduce((sum, claim) => sum + weight[claim.status], 0) / pool.length;
   const verified = pool.filter((claim) => claim.status === "verified").length;
-  const factor = verified < 2 ? 0.82 : 1;
+  let factor = verified < 2 ? 0.82 : 1;
+  // Quotes that match their page but barely touch the question are weak evidence.
+  if (question) {
+    const fit = pool.reduce((sum, claim) => sum + overlapRatio(question, `${claim.title} ${claim.excerpt}`), 0) / pool.length;
+    if (fit < 0.5) factor *= 0.78;
+  }
   const score = Math.round(raw * factor * 100 - extraPenalty);
   return Math.max(6, Math.min(90, score));
 }
@@ -76,7 +81,7 @@ export function weakAgainstQuestion(question: string, claim: Claim): string | nu
 }
 
 export function unsupportedNumbers(prose: string, docs: SourceDoc[]): string[] {
-  const hay = normalize(docs.map((doc) => `${doc.text} ${doc.title}`).join(" "));
+  const hay = normalize(docs.map((doc) => `${doc.text} ${doc.title} ${doc.url}`).join(" "));
   const suspects = new Set<string>();
   for (const raw of prose.match(/\d[\d,.]*/g) ?? []) {
     const digits = raw.replace(/\D/g, "");

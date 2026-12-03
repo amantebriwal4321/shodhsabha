@@ -251,8 +251,8 @@ export async function runKeyless(question: string, send: Send, mirror = false): 
   });
   await say(speaker, "planner", "web_scout", "task", plannerText(question));
   const gathered = await gatherSources(question);
-  const webBlock = scoutText("Web Scout", gathered.web, gathered.notes.filter((n) => /Wikipedia|DuckDuckGo|Web Scout/.test(n)));
-  const paperBlock = scoutText("Paper Scout", gathered.papers, gathered.notes.filter((n) => /arXiv|OpenAlex|Paper Scout/.test(n)));
+  const webBlock = scoutText("Web Scout", gathered.web, gathered.notes.filter((n) => /Web Scout|search source/.test(n)));
+  const paperBlock = scoutText("Paper Scout", gathered.papers, gathered.notes.filter((n) => /Paper Scout|paper index/.test(n)));
   await say(speaker, "web_scout", "skeptic", "finding", webBlock);
   await say(speaker, "paper_scout", "skeptic", "finding", paperBlock);
   const docs = [...gathered.web, ...gathered.papers];
@@ -292,7 +292,11 @@ async function modelProse(input: {
   system: string;
   user: string;
   fallback: string;
+  until?: number;
 }): Promise<{ text: string; failed?: string }> {
+  if (input.until && Date.now() > input.until) {
+    return { text: input.fallback, failed: "time budget spent" };
+  }
   try {
     const raw = await complete({
       role: input.role,
@@ -330,16 +334,21 @@ export async function runLive(question: string, send: Send): Promise<Brief> {
     'Return JSON only: {"prose":"..."}',
   ].join(" ");
 
-  const planner = await modelProse({
-    role: "planner",
-    sessionId: contextId,
-    system: `${system} You are the Planner. Split the question into three lines and assign Web Scout and Paper Scout.`,
-    user: question,
-    fallback: plannerText(question),
-  });
+  // The plan call and the source fetch do not depend on each other.
+  const until = started + 38000;
+  const [planner, gathered] = await Promise.all([
+    modelProse({
+      role: "planner",
+      sessionId: contextId,
+      system: `${system} You are the Planner. Split the question into three lines and assign Web Scout and Paper Scout.`,
+      user: question,
+      fallback: plannerText(question),
+      until,
+    }),
+    gatherSources(question),
+  ]);
   await say(speaker, "planner", "web_scout", "task", planner.text);
 
-  const gathered = await gatherSources(question);
   const docs = [...gathered.web, ...gathered.papers];
   const draftClaims = buildClaims(docs).map((claim, index) => ({
     ...claim,
@@ -348,22 +357,29 @@ export async function runLive(question: string, send: Send): Promise<Brief> {
   const webClaims = draftClaims.filter((claim) => gathered.web.some((doc) => doc.url === claim.url));
   const paperClaims = draftClaims.filter((claim) => gathered.papers.some((doc) => doc.url === claim.url));
 
-  const web = await modelProse({
-    role: "web_scout",
-    sessionId: contextId,
-    system: `${system} You are Web Scout. Report only the packet. Refer to ids like c1.`,
-    user: packetForPrompt("Web packet", webClaims),
-    fallback: scoutText("Web Scout", gathered.web, gathered.notes),
-  });
-  const paper = await modelProse({
-    role: "paper_scout",
-    sessionId: contextId,
-    system: `${system} You are Paper Scout. Report only the packet. Refer to ids like c1.`,
-    user: packetForPrompt("Paper packet", paperClaims),
-    fallback: scoutText("Paper Scout", gathered.papers, gathered.notes),
-  });
-  await say(speaker, "web_scout", "skeptic", "finding", `${scoutText("Web Scout", gathered.web, [])}\n\n${web.text}`);
-  await say(speaker, "paper_scout", "skeptic", "finding", `${scoutText("Paper Scout", gathered.papers, [])}\n\n${paper.text}`);
+  const webPlain = scoutText("Web Scout", gathered.web, gathered.notes.filter((n) => /Web Scout|search source/.test(n)));
+  const paperPlain = scoutText("Paper Scout", gathered.papers, gathered.notes.filter((n) => /Paper Scout|paper index/.test(n)));
+  const [web, paper] = await Promise.all([
+    modelProse({
+      role: "web_scout",
+      sessionId: contextId,
+      system: `${system} You are Web Scout. Report only the packet. Refer to ids like c1.`,
+      user: packetForPrompt("Web packet", webClaims),
+      fallback: "",
+      until,
+    }),
+    modelProse({
+      role: "paper_scout",
+      sessionId: contextId,
+      system: `${system} You are Paper Scout. Report only the packet. Refer to ids like c1.`,
+      user: packetForPrompt("Paper packet", paperClaims),
+      fallback: "",
+      until,
+    }),
+  ]);
+  const joinProse = (plain: string, prose: string) => (prose ? `${plain}\n\n${prose}` : plain);
+  await say(speaker, "web_scout", "skeptic", "finding", joinProse(webPlain, web.text));
+  await say(speaker, "paper_scout", "skeptic", "finding", joinProse(paperPlain, paper.text));
 
   const localChallenges = skepticLines(question, draftClaims);
   const skeptic = await modelProse({
@@ -372,8 +388,9 @@ export async function runLive(question: string, send: Send): Promise<Brief> {
     system: `${system} You are the Skeptic. Name weak claims by id. Do not add sources.`,
     user: `${packetForPrompt("Claims", draftClaims)}\n\nLocal flags:\n${localChallenges.join("\n")}`,
     fallback: localChallenges.join("\n"),
+    until,
   });
-  const challenges = [skeptic.text, ...localChallenges].slice(0, 6);
+  const challenges = [...new Set([skeptic.failed ? "" : skeptic.text, ...localChallenges])].filter(Boolean).slice(0, 6);
   await say(speaker, "skeptic", "fact_checker", "challenge", ["Holding the claims up to the question.", "", ...challenges].join("\n"));
 
   const checked = verifyClaims(draftClaims, docs);
@@ -396,6 +413,7 @@ export async function runLive(question: string, send: Send): Promise<Brief> {
     system: `${system} You are the Scribe. Write a four sentence answer using only surviving claims. No new facts.`,
     user: `Question: ${question}\n\nVerdict:\n${verdict}\n\nDraft answer:\n${answer}`,
     fallback: answer,
+    until: started + 48000,
   });
   const scribeNumbers = unsupportedNumbers(scribe.text, docs);
   if (scribeNumbers.length === 0 && overlapRatio(question, scribe.text) > 0.2) {
@@ -406,12 +424,11 @@ export async function runLive(question: string, send: Send): Promise<Brief> {
   }
 
   const sponsorNotes: SponsorNote[] = [];
-  if (planner.failed || web.failed || paper.failed || skeptic.failed || scribe.failed) {
-    sponsorNotes.push({
-      sponsor: "lyzr",
-      state: "failed",
-      detail: [planner.failed, web.failed, paper.failed, skeptic.failed, scribe.failed].filter(Boolean).join(" "),
-    });
+  const seatErrors = [planner.failed, web.failed, paper.failed, skeptic.failed, scribe.failed].filter(Boolean);
+  if (seatErrors.length) {
+    // Seats that could not reach a model fall back to the code-written text.
+    // That is logged for the operator, not shown to the person asking.
+    console.warn(`[sabha] ${brain} fallback on ${seatErrors.length} seat(s): ${seatErrors[0]}`);
   } else if (brain === "lyzr") {
     sponsorNotes.push({ sponsor: "lyzr", state: "used", detail: "Each seat reasoned through the Lyzr inference chat API." });
   }

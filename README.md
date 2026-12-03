@@ -1,106 +1,114 @@
 # ShodhSabha
 
-A research council for the HiDevs A2A Diwali Festiverse India 2026, Research track.
+A research council. You ask one question, six agents split the work and argue in the open, and a scribe writes a short brief where every quote has been matched against the page it came from.
 
-You ask one question. Six agents talk where you can see them. A scribe writes a cited brief with a confidence score, open questions, and Markdown or PDF export. The score comes from a quote check against pages the scouts actually fetched, not from how sure a model sounds.
+Live: https://shodhsabha.vercel.app
 
-No API keys are required. Three recorded runs replay a real keyless gather. Any other question is gathered live from public sources and written up without a model. Add a Lyzr key (or OpenAI, Groq, or Gemini) and the same seats reason live.
+Built for Homingo Hack Days, Agents track. Problem statement: a research agent that reads sources, compares them and writes a short, cited brief.
 
-## Council
+## What it does
+
+1. You type a question.
+2. Mukhiya (planner) splits it into lines of inquiry.
+3. Khabari (web scout) and Pathaka (paper scout) fetch real pages and papers in parallel.
+4. Sangshayi (skeptic) challenges claims that do not answer the question.
+5. Pramanika (fact-checker) is plain code. A quote survives only if it is a substring of the fetched text.
+6. Lekhaka (scribe) writes the brief, using only surviving quotes, with a confidence score, open questions and citations that open.
+
+Export is Markdown or PDF.
+
+## The six agents
+
+- **Mukhiya, Planner**: Plans the search, assigns scouts; LLM
+- **Khabari, Web Scout**: Web pages and encyclopedia; Wikipedia API, DuckDuckGo
+- **Pathaka, Paper Scout**: Papers and abstracts; arXiv, OpenAlex, Europe PMC, Crossref
+- **Sangshayi, Skeptic**: Flags weak or off topic claims; LLM plus local rules
+- **Pramanika, Fact-checker**: Verifies each quote; Code, no model
+- **Lekhaka, Scribe**: Writes the answer from verified claims; LLM, with an extractive fallback
+
+Agents talk through typed messages (`task`, `finding`, `challenge`, `verdict`, `brief`) with `messageId`, `contextId`, `taskId`, `from` and `to`. The sabha thread in the UI is that stream.
+
+## Architecture
 
 ```mermaid
 flowchart TD
-  user[Person] -->|question| planner[Planner]
-  planner -->|task A2A| web[Web Scout]
-  planner -->|task A2A| paper[Paper Scout]
-  web -->|findings plus URLs| skeptic[Skeptic]
-  paper -->|findings plus URLs| skeptic
-  skeptic -->|challenge A2A| checker[Fact-checker]
-  checker -->|verdict A2A| scribe[Scribe]
-  scribe -->|brief| user
-  web --> wiki[Wikipedia and DuckDuckGo]
-  paper --> papers[arXiv and OpenAlex]
-  checker --> wiki
-  checker --> papers
-  planner -.-> lyzr[Lyzr or other model]
-  skeptic -.-> lyzr
-  scribe -.-> lyzr
-  scribe -.-> a37[Agent37 instance]
-  web -.-> band[BAND room mirror]
-  paper -.-> band
-  skeptic -.-> band
-  finch[Finch invoke] --> planner
+  user[Question] --> api[POST /api/sabha, SSE stream]
+  api --> planner[Mukhiya, planner]
+  api --> gather[Source gather, parallel]
+  gather --> wiki[Wikipedia]
+  gather --> ddg[DuckDuckGo]
+  gather --> arxiv[arXiv]
+  gather --> oa[OpenAlex]
+  gather -. thin results .-> fb[Europe PMC and Crossref]
+  planner --> web[Khabari, web scout]
+  planner --> paper[Pathaka, paper scout]
+  wiki --> web
+  ddg --> web
+  arxiv --> paper
+  oa --> paper
+  fb --> paper
+  web --> skeptic[Sangshayi, skeptic]
+  paper --> skeptic
+  skeptic --> checker[Pramanika, quote check in code]
+  checker --> scribe[Lekhaka, scribe]
+  scribe --> brief[Brief, score, citations]
+  brief --> export[Markdown and PDF]
 ```
 
-A2A here is a message with `messageId`, `contextId`, `taskId`, `from`, `to`, and a kind: task, finding, challenge, verdict, or brief. The thread on the left is that stream. BAND, when configured, gets a copy of each live line.
+Stack: Next.js 15, React 19, a Groq model for the reasoning seats, pdf-lib for the PDF. The browser reads a server sent event stream, so each agent's message and status shows up as it happens.
 
-## Run
+## Safety
+
+The brief is built so a model cannot talk its way past the sources.
+
+- **Code verified quotes.** Every excerpt is checked as a substring of the fetched text. Rejected quotes are shown with a red badge and kept out of the answer.
+- **No invented numbers.** Numbers in model prose must appear in the fetched packet or the figure is dropped and the score is cut.
+- **Source limits.** At most 4 web and 4 paper sources per run, excerpts capped near 400 characters, question capped at 500 characters.
+- **Timeouts.** Each source call times out in 9 to 20 seconds with one retry. Each model call times out in 16 seconds. The whole run has a time budget under the 60 second function limit.
+- **Fallbacks.** If a model call fails or the budget runs out, the seat falls back to code written text. If arXiv and OpenAlex are thin, Europe PMC and Crossref are tried. If nothing relevant is found, the brief says so and the confidence stays near the floor instead of guessing.
+- **Model failover.** The Groq model id is configurable, with a list of known live models as backup, so a retired model does not break the app.
+- **No hidden side effects.** The agent only reads public pages. It sends no email, posts nothing and spends nothing.
+
+## How quality is measured
+
+Confidence is the share of quotes that matched the fetched text, weighted by status (verified 1, partial 0.45, rejected 0). It is then reduced when fewer than two quotes are verified, when the sources barely overlap the question's words, or when the model mentioned figures that are not in the packet. It is capped at 90. It is not a probability that the answer is right. It is a measure of how much of the brief you can trace back to a real page.
+
+`npm test` covers the quote check, the excerpt selection, the parsers and the brief renderer.
+
+## Run it
 
 ```bash
+git clone https://github.com/amantebriwal4321/shodhsabha.git
+cd shodhsabha
 npm install
+cp .env.example .env.local   # add GROQ_API_KEY, or leave it empty
 npm run dev
 ```
 
-Open http://localhost:3000 and convene a recorded question. The three chips are the captures.
+Open http://localhost:3000.
 
 ```bash
 npm test
 npm run build
 ```
 
-Recapture the recordings after you change the keyless writer:
+## Environment
 
-```bash
-npm run capture
-```
+All optional. With no key the app replays three recorded runs and gathers sources live for anything else, then writes an extractive brief.
 
-BAND inbound mentions, on a machine that stays up:
+- **`GROQ_API_KEY`**: Reasoning seats. Free tier works.
+- **`GROQ_MODEL`**: Defaults to `openai/gpt-oss-120b`, then `openai/gpt-oss-20b`.
+- **`OPENAI_API_KEY`, `GEMINI_API_KEY`**: Other brains, if you prefer them.
+- **`LYZR_API_KEY`, `LYZR_AGENT_ID`**: Optional Lyzr brain. Hidden from the UI unless configured.
+- **`OPENALEX_API_KEY`**: Optional. Raises the OpenAlex budget.
 
-```bash
-npm run band:bridge
-```
-
-## Env
-
-See `.env.example`. Empty is a valid setup.
-
-| Variable | Role |
-| --- | --- |
-| `LYZR_API_KEY`, `LYZR_AGENT_ID` | Preferred live brain. Optional per-seat `LYZR_*_AGENT_ID`. |
-| `OPENAI_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` | Fallback brains, in that order, if Lyzr is not fully set. |
-| `BAND_API_KEY`, `BAND_AGENT_ID`, `BAND_CHAT_ID`, `BAND_MENTION_HANDLE` | Mirror live lines into a room. Mention id is optional. |
-| `FINCH_KEY_ID`, `FINCH_REQUEST_SECRET` | Sign the hosted runtime. Omit them to answer unsigned. |
-| `AGENT37_API_KEY`, `AGENT37_INSTANCE_URL` | Second scribe. `AGENT37_AUTO_CREATE=true` spends credit. |
-| `ADAL_ENABLED` | Shell out to a logged-in `adal` CLI during live runs. |
-| `OPENALEX_API_KEY` | Optional. Anonymous OpenAlex shares a small daily budget. |
-| `DEMO_PACE_MS` | Delay between recorded messages. Default 700. |
-
-Sponsor notes, including what is real and what is still a TODO, live in [docs/SPONSORS.md](docs/SPONSORS.md). Paste-ready form answers are in [docs/SUBMISSION.md](docs/SUBMISSION.md).
-
-## Finch URLs
-
-Point a Finch hosted-agent runtime at the deployed origin:
-
-- `GET /api/finch/health`
-- `POST /api/finch/invoke`
-- `GET /api/finch/tasks/{merchant_task_id}`
-
-A local check without a signature:
-
-```bash
-curl -s http://localhost:3000/api/finch/health
-curl -s http://localhost:3000/api/finch/invoke \
-  -H 'content-type: application/json' \
-  -d '{"question":"What does the latest evidence say about LLM hallucination fixes?"}'
-```
+Sponsor adapters from an earlier hackathon (BAND mirror, Finch runtime, Agent37, AdaL) are still in the repo and stay off unless their keys are set. See `docs/SPONSORS.md`.
 
 ## Layout
 
-- `lib/council.ts` runs recorded, keyless, and live sessions.
-- `lib/sources.ts` fetches the four public sources.
-- `lib/verify.ts` is the fact checker.
-- `lib/llm.ts` and `lib/sponsors.ts` are the vendor adapters.
-- `finch/skills/citation-discipline` is the skill the prompts load.
-- `adal/skills/shodh-scout` is the note for the AdaL CLI.
-- `data/demos` holds the three recordings.
-- `demo/shodhsabha-demo.mp4` is the walkthrough.
+- `lib/council.ts` runs recorded, keyless and live sessions.
+- `lib/sources.ts` fetches and ranks sources, with fallbacks.
+- `lib/verify.ts` is the fact checker and the confidence score.
+- `lib/llm.ts` has the model adapters.
+- `components/SabhaApp.tsx` is the UI.
+- `data/demos` holds three recorded runs.

@@ -5,7 +5,7 @@ import test from "node:test";
 import { matchDemo } from "../lib/demo";
 import { finchCanonical, finchSecretBytes, finchSignature } from "../lib/finch-sign";
 import { citationSkill } from "../lib/skills";
-import { parseArxiv, parseDuckDuckGo } from "../lib/sources";
+import { bestExcerpt, parseArxiv, parseDuckDuckGo } from "../lib/sources";
 import { renderBrief } from "../lib/brief";
 import { buildClaims, confidenceFrom, verifyClaims } from "../lib/verify";
 import type { SourceDoc } from "../lib/types";
@@ -101,4 +101,14 @@ test("submission copy avoids dash characters the form rejects", () => {
   const short = text.split("## Short description")[1]?.split("## ")[0] ?? "";
   const words = short.trim().split(/\s+/).filter(Boolean);
   assert.ok(words.length > 40 && words.length <= 150, `short description word count ${words.length}`);
+});
+
+test("best excerpt is a verbatim slice, so the quote check can find it again", () => {
+  const text =
+    "Street vendors in Indian cities accept UPI at growing rates. Unrelated sentence about weather patterns in the north. A survey of grocers found that QR codes lowered change handling costs. Another filler line about something else entirely.";
+  const excerpt = bestExcerpt("UPI street vendors QR codes", text, 120);
+  assert.ok(text.includes(excerpt));
+  const source = doc({ text, excerpt, url: "https://example.test/x" });
+  const [claim] = verifyClaims(buildClaims([source]), [source]);
+  assert.equal(claim.status, "verified");
 });

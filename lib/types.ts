@@ -7,7 +7,7 @@ export type AgentId =
   | "scribe"
   | "user";
 
-export type SourceKind = "arxiv" | "openalex" | "wikipedia" | "web";
+export type SourceKind = "arxiv" | "openalex" | "wikipedia" | "web" | "europepmc" | "crossref";
 
 export type SourceDoc = {
   id: string;

@@ -40,7 +40,7 @@ export async function complete(input: {
   if (brain === "none") throw new Error("No model provider is configured.");
   if (brain === "lyzr") return lyzrChat(input);
   if (brain === "openai") return openaiChat(input.system, input.user, process.env.OPENAI_API_KEY!, "https://api.openai.com/v1/chat/completions", process.env.OPENAI_MODEL || "gpt-4o-mini");
-  if (brain === "groq") return openaiChat(input.system, input.user, process.env.GROQ_API_KEY!, "https://api.groq.com/openai/v1/chat/completions", process.env.GROQ_MODEL || "llama-3.3-70b-versatile");
+  if (brain === "groq") return groqChat(input.system, input.user);
   return geminiChat(input.system, input.user);
 }
 
@@ -65,7 +65,7 @@ async function lyzrChat(input: {
       session_id: `${agentId}-${input.sessionId}`.slice(0, 120),
       message,
     }),
-    signal: AbortSignal.timeout(28000),
+    signal: AbortSignal.timeout(16000),
   });
   const payload = (await response.json().catch(() => ({}))) as { response?: string; message?: string };
   if (!response.ok) {
@@ -97,7 +97,7 @@ async function openaiChat(
         { role: "user", content: user },
       ],
     }),
-    signal: AbortSignal.timeout(28000),
+    signal: AbortSignal.timeout(16000),
   });
   const payload = (await response.json().catch(() => ({}))) as {
     choices?: { message?: { content?: string } }[];
@@ -109,6 +109,27 @@ async function openaiChat(
   const text = payload.choices?.[0]?.message?.content ?? "";
   if (!text) throw new Error("Model returned an empty response.");
   return text;
+}
+
+// Groq retires models without much notice, so try the configured one first,
+// then known live ones. A dead model id falls through; other errors do not.
+const GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+
+async function groqChat(system: string, user: string): Promise<string> {
+  const models = [process.env.GROQ_MODEL, ...GROQ_MODELS].filter(
+    (model, index, all): model is string => Boolean(model) && all.indexOf(model) === index,
+  );
+  let last: unknown;
+  for (const model of models) {
+    try {
+      return await openaiChat(system, user, process.env.GROQ_API_KEY!, "https://api.groq.com/openai/v1/chat/completions", model);
+    } catch (error) {
+      last = error;
+      const message = error instanceof Error ? error.message : "";
+      if (!/model|decommission|not found|does not exist/i.test(message)) break;
+    }
+  }
+  throw last instanceof Error ? last : new Error("Groq call failed.");
 }
 
 async function geminiChat(system: string, user: string): Promise<string> {
@@ -123,7 +144,7 @@ async function geminiChat(system: string, user: string): Promise<string> {
       contents: [{ role: "user", parts: [{ text: `${system}\n\n${user}` }] }],
       generationConfig: { temperature: 0.2 },
     }),
-    signal: AbortSignal.timeout(28000),
+    signal: AbortSignal.timeout(16000),
   });
   const payload = (await response.json().catch(() => ({}))) as {
     candidates?: { content?: { parts?: { text?: string }[] } }[];

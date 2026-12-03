@@ -6,18 +6,48 @@ const UA = "ShodhSabha/0.1 (research council demo; +https://github.com)";
 type GatherNotes = { notes: string[] };
 
 async function fetchText(url: string, timeoutMs = 14000): Promise<string> {
-  const response = await fetch(url, {
-    headers: {
-      "User-Agent": UA,
-      Accept: "application/json, application/atom+xml, text/html, */*",
-    },
-    signal: AbortSignal.timeout(timeoutMs),
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    throw new Error(`${response.status} from ${new URL(url).host}`);
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(url, {
+        headers: {
+          "User-Agent": UA,
+          Accept: "application/json, application/atom+xml, text/html, */*",
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+        cache: "no-store",
+      });
+      if (response.ok) return response.text();
+      lastError = new Error(`${response.status} from ${new URL(url).host}`);
+      // 4xx other than rate limits will not get better on a retry.
+      if (response.status < 500 && response.status !== 429) break;
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 700));
   }
-  return response.text();
+  throw lastError instanceof Error ? lastError : new Error("request failed");
+}
+
+/**
+ * Pick the one or two contiguous sentences that share the most words with the
+ * question. The result is a verbatim slice of the text, so the quote check can
+ * find it again in the fetched page.
+ */
+export function bestExcerpt(question: string, text: string, max = 380): string {
+  const clean = collapse(text);
+  if (clean.length <= max) return clean;
+  const sentences = clean.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g)?.map((item) => item.trim()) ?? [clean];
+  let best = { score: -1, text: clip(clean, max) };
+  for (let i = 0; i < sentences.length; i++) {
+    for (const span of [1, 2]) {
+      const windowText = sentences.slice(i, i + span).join(" ");
+      if (windowText.length > max || windowText.length < 40) continue;
+      const score = overlapRatio(question, windowText) - (i === 0 ? 0 : 0.001 * i);
+      if (score > best.score) best = { score, text: windowText };
+    }
+  }
+  return best.text;
 }
 
 function tag(block: string, name: string): string {
@@ -25,7 +55,7 @@ function tag(block: string, name: string): string {
   return match ? collapse(decodeEntities(match[1])) : "";
 }
 
-export function parseArxiv(xml: string): SourceDoc[] {
+export function parseArxiv(xml: string, question = ""): SourceDoc[] {
   const entries = xml.split("<entry>").slice(1);
   const docs: SourceDoc[] = [];
   entries.forEach((entry, index) => {
@@ -39,7 +69,7 @@ export function parseArxiv(xml: string): SourceDoc[] {
       kind: "arxiv",
       title,
       url: id,
-      excerpt: clip(summary, 420),
+      excerpt: bestExcerpt(question, summary, 420),
       text: summary,
       year: published || undefined,
     });
@@ -59,7 +89,7 @@ export async function searchArxiv(question: string): Promise<SourceDoc[]> {
     xml = await fetchText(url, 20000);
   }
   if (/rate exceeded/i.test(xml)) throw new Error("arXiv rate limit");
-  return parseArxiv(xml);
+  return parseArxiv(xml, question);
 }
 
 function reconstructAbstract(index: Record<string, number[]> | undefined): string {
@@ -78,7 +108,7 @@ export async function searchOpenAlex(question: string): Promise<SourceDoc[]> {
     ? `&api_key=${encodeURIComponent(process.env.OPENALEX_API_KEY)}`
     : "";
   const url =
-    `https://api.openalex.org/works?search=${terms}&per-page=3` +
+    `https://api.openalex.org/works?search=${terms}&per-page=5` +
     `&select=id,display_name,publication_year,doi,abstract_inverted_index` +
     `&mailto=shodhsabha-demo@example.com${key}`;
   const payload = JSON.parse(await fetchText(url)) as {
@@ -101,7 +131,7 @@ export async function searchOpenAlex(question: string): Promise<SourceDoc[]> {
       kind: "openalex",
       title,
       url,
-      excerpt: clip(abstract || title, 420),
+      excerpt: bestExcerpt(question, abstract || title, 420),
       text: abstract || title,
       year: work.publication_year ? String(work.publication_year) : undefined,
     });
@@ -121,7 +151,7 @@ export async function searchWikipedia(question: string): Promise<SourceDoc[]> {
   const titles: string[] = [];
   for (const query of wikiQueries(question)) {
     const searchUrl =
-      "https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&utf8=1&srlimit=2&srsearch=" +
+      "https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&utf8=1&srlimit=3&srsearch=" +
       encodeURIComponent(query);
     const search = JSON.parse(await fetchText(searchUrl)) as {
       query?: { search?: { title: string }[] };
@@ -129,28 +159,92 @@ export async function searchWikipedia(question: string): Promise<SourceDoc[]> {
     for (const hit of search.query?.search ?? []) {
       if (!titles.includes(hit.title)) titles.push(hit.title);
     }
-    if (titles.length >= 2) break;
+    if (titles.length >= 3) break;
   }
-  const docs: SourceDoc[] = [];
-  for (const [index, title] of titles.slice(0, 2).entries()) {
-    const summaryUrl =
-      "https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title);
-    const summary = JSON.parse(await fetchText(summaryUrl)) as {
-      title?: string;
-      extract?: string;
-      content_urls?: { desktop?: { page?: string } };
-      description?: string;
+  const pages = await Promise.all(
+    titles.slice(0, 3).map(async (title, index) => {
+      try {
+        const url =
+          "https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exchars=6000&redirects=1&format=json&titles=" +
+          encodeURIComponent(title);
+        const payload = JSON.parse(await fetchText(url)) as {
+          query?: { pages?: Record<string, { title?: string; extract?: string }> };
+        };
+        const page = Object.values(payload.query?.pages ?? {})[0];
+        const text = collapse(page?.extract ?? "");
+        if (!text) return null;
+        const pageTitle = page?.title || title;
+        return {
+          id: `wk${index + 1}`,
+          kind: "wikipedia" as const,
+          title: pageTitle,
+          url: "https://en.wikipedia.org/wiki/" + encodeURIComponent(pageTitle.replace(/ /g, "_")),
+          excerpt: bestExcerpt(question, text, 420),
+          text,
+        };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return pages.filter((doc): doc is NonNullable<typeof doc> => doc !== null);
+}
+
+export async function searchEuropePmc(question: string): Promise<SourceDoc[]> {
+  const url =
+    "https://www.ebi.ac.uk/europepmc/webservices/rest/search?format=json&resultType=core&pageSize=4&query=" +
+    encodeURIComponent(searchTerms(question));
+  const payload = JSON.parse(await fetchText(url, 9000)) as {
+    resultList?: {
+      result?: { title?: string; abstractText?: string; doi?: string; pubYear?: string; id?: string; source?: string }[];
     };
-    const extract = collapse(summary.extract ?? "");
-    const page = summary.content_urls?.desktop?.page;
-    if (!extract || !page) continue;
+  };
+  const docs: SourceDoc[] = [];
+  for (const [index, item] of (payload.resultList?.result ?? []).entries()) {
+    const text = collapse(decodeEntities(item.abstractText ?? ""));
+    const title = collapse(decodeEntities(item.title ?? ""));
+    const link = item.doi
+      ? `https://doi.org/${item.doi}`
+      : item.id && item.source
+        ? `https://europepmc.org/article/${item.source}/${item.id}`
+        : "";
+    if (!title || !text || !link) continue;
     docs.push({
-      id: `wk${index + 1}`,
-      kind: "wikipedia",
-      title: summary.title || title,
-      url: page,
-      excerpt: clip(extract, 420),
-      text: extract,
+      id: `ep${index + 1}`,
+      kind: "europepmc",
+      title,
+      url: link,
+      excerpt: bestExcerpt(question, text, 420),
+      text,
+      year: item.pubYear,
+    });
+  }
+  return docs;
+}
+
+export async function searchCrossref(question: string): Promise<SourceDoc[]> {
+  const url =
+    "https://api.crossref.org/works?rows=6&select=title,DOI,abstract,issued&mailto=shodhsabha-demo@example.com&query.bibliographic=" +
+    encodeURIComponent(searchTerms(question));
+  const payload = JSON.parse(await fetchText(url, 9000)) as {
+    message?: {
+      items?: { title?: string[]; DOI?: string; abstract?: string; issued?: { "date-parts"?: number[][] } }[];
+    };
+  };
+  const docs: SourceDoc[] = [];
+  for (const [index, item] of (payload.message?.items ?? []).entries()) {
+    const text = collapse(decodeEntities(item.abstract ?? ""));
+    const title = collapse(decodeEntities(item.title?.[0] ?? ""));
+    if (!title || !text || !item.DOI) continue;
+    const year = item.issued?.["date-parts"]?.[0]?.[0];
+    docs.push({
+      id: `cr${index + 1}`,
+      kind: "crossref",
+      title,
+      url: `https://doi.org/${item.DOI}`,
+      excerpt: bestExcerpt(question, text, 420),
+      text,
+      year: year ? String(year) : undefined,
     });
   }
   return docs;
@@ -219,8 +313,9 @@ async function settle<T>(label: string, task: Promise<T[]>, bag: GatherNotes): P
   try {
     return await task;
   } catch (error) {
-    const message = error instanceof Error ? error.message : "request failed";
-    bag.notes.push(`${label} unavailable (${message}).`);
+    // The detail stays in the server log. People see one plain line.
+    console.warn(`[sources] ${label} failed:`, error instanceof Error ? error.message : error);
+    bag.notes.push(`${label} did not respond in time.`);
     return [];
   }
 }
@@ -237,13 +332,25 @@ export async function gatherSources(question: string): Promise<{
     settle("arXiv", searchArxiv(question), bag),
     settle("OpenAlex", searchOpenAlex(question), bag),
   ]);
+  let paperRaw = dedupe([...arxiv, ...openalex]);
+  // Fallback readers, only if the first two came back thin.
+  if (onTopic(question, paperRaw, 0.34).length < 2) {
+    const [pmc, crossref] = await Promise.all([
+      settle("Europe PMC", searchEuropePmc(question), bag),
+      settle("Crossref", searchCrossref(question), bag),
+    ]);
+    paperRaw = dedupe([...paperRaw, ...pmc, ...crossref]);
+  }
   const webRaw = dedupe([...wiki, ...web]);
-  const paperRaw = dedupe([...arxiv, ...openalex]);
   const webDocs = onTopic(question, webRaw, 0.34).slice(0, 4);
   const papers = onTopic(question, paperRaw, 0.34).slice(0, 4);
-  if (webDocs.length === 0) bag.notes.push(webRaw.length ? "Web Scout dropped pages that did not share the question's words." : "Web Scout found no pages.");
-  if (papers.length === 0) bag.notes.push(paperRaw.length ? "Paper Scout dropped hits that did not share the question's words." : "Paper Scout found no papers.");
-  return { web: retag(webDocs, "w"), papers: retag(papers, "p"), notes: bag.notes };
+  // Only mention source trouble when it actually left a gap.
+  const notes: string[] = [];
+  if (webDocs.length === 0) notes.push(webRaw.length ? "Web Scout dropped pages that did not share the question's words." : "Web Scout found no pages for this wording.");
+  else if (webDocs.length < 2 && bag.notes.length) notes.push("A search source did not respond, so the web packet is thin.");
+  if (papers.length === 0) notes.push(paperRaw.length ? "Paper Scout dropped hits that did not share the question's words." : "Paper Scout found no papers for this wording.");
+  else if (papers.length < 2 && bag.notes.length) notes.push("A paper index did not respond, so the paper packet is thin.");
+  return { web: retag(webDocs, "w"), papers: retag(papers, "p"), notes };
 }
 
 function mentionsAnchor(question: string, text: string): boolean {
@@ -278,5 +385,7 @@ export function kindLabel(kind: SourceKind): string {
   if (kind === "arxiv") return "arXiv";
   if (kind === "openalex") return "OpenAlex";
   if (kind === "wikipedia") return "Wikipedia";
+  if (kind === "europepmc") return "Europe PMC";
+  if (kind === "crossref") return "Crossref";
   return "web";
 }
