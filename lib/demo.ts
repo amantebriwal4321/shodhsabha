@@ -24,10 +24,10 @@ export const DEMOS: DemoMeta[] = [
     blurb: "A local bet, thin evidence",
   },
   {
-    id: "upi",
-    question: "How ready is UPI for small street vendors?",
-    file: "upi.json",
-    blurb: "Public rails, open questions",
+    id: "microplastics",
+    question: "What are the health effects of microplastics?",
+    file: "microplastics.json",
+    blurb: "Papers, open questions",
   },
 ];
 

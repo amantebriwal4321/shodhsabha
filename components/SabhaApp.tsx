@@ -17,7 +17,7 @@ type Phase = "idle" | "running" | "done" | "failed";
 const FALLBACK_DEMOS: DemoChip[] = [
   { id: "hallucination", question: "What does the latest evidence say about LLM hallucination fixes?", blurb: "Papers, then a skeptic" },
   { id: "cloud-kitchen", question: "Is it worth opening a cloud kitchen in Koramangala?", blurb: "A local bet, thin evidence" },
-  { id: "upi", question: "How ready is UPI for small street vendors?", blurb: "Public rails, open questions" },
+  { id: "microplastics", question: "What are the health effects of microplastics?", blurb: "Papers, open questions" },
 ];
 
 const DOING: Record<string, string> = {

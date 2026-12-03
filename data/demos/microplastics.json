@@ -1,0 +1,252 @@
+{
+  "id": "microplastics",
+  "question": "What are the health effects of microplastics?",
+  "capturedAt": "2026-12-03T15:42:08.437Z",
+  "label": "Recorded run. Keyless gather over public sources. No model call.",
+  "events": [
+    {
+      "type": "meta",
+      "mode": "keyless",
+      "provider": "none",
+      "label": "Keyless gather. Public sources, no model call.",
+      "question": "What are the health effects of microplastics?"
+    },
+    {
+      "type": "message",
+      "message": {
+        "messageId": "82558a9d-1286-4dee-a042-ae90ab4afb3e",
+        "contextId": "3ba901ad-4f71-4e9b-ac64-083b86ccb75c",
+        "taskId": "planner->web_scout",
+        "from": "planner",
+        "to": "web_scout",
+        "kind": "task",
+        "text": "Question in the sabha: \"What are the health effects of microplastics?\"\n\nI am splitting it into three lines, and I want quotes, not a vibe.\nLine A, scope. What would even count as an answer.\nLine B, evidence. Papers and reference pages, each with a URL.\nLine C, limits. What a page fails to show.\n\nWeb Scout, take the open web for A and C.\nPaper Scout, take arXiv and OpenAlex for B.\nDo not upgrade a snippet into a verdict. Skeptic gets the next word.",
+        "createdAt": "2026-12-03T15:42:06.269Z"
+      }
+    },
+    {
+      "type": "message",
+      "message": {
+        "messageId": "2c54eefd-79ef-4758-963b-9993508ea62e",
+        "contextId": "3ba901ad-4f71-4e9b-ac64-083b86ccb75c",
+        "taskId": "web_scout->skeptic",
+        "from": "web_scout",
+        "to": "skeptic",
+        "kind": "finding",
+        "text": "Web Scout: I pulled 4 sources. These are claims, not a conclusion.\n[1] Microplastics and human health (Wikipedia)\nhttps://en.wikipedia.org/wiki/Microplastics_and_human_health\n\"The effects of microplastics on human health are a subject of ongoing study.\"\n[2] Microplastics (Wikipedia)\nhttps://en.wikipedia.org/wiki/Microplastics\n\"\" Microplastics cause pollution by entering natural ecosystems from a variety of sources, including cosmetics, clothing, construction, renovation, food packaging, and industrial processes. However, there are different microplastic remediation strategies that can help mitigate the effects of plastic pollution.\"\n[3] Brain health and pollution (Wikipedia)\nhttps://en.wikipedia.org/wiki/Brain_health_and_pollution\n\"The effects of pollution on the brain are felt throughout the lifespan.\"\n[4] Microplastics and our health: What the science says (web)\nhttps://med.stanford.edu/news/insights/2025/01/microplastics-in-body-polluted-tiny-plastic-fragments.html\n\"Microplastics and our health: What the science says\"\nPacket is ready for the Skeptic.",
+        "createdAt": "2026-12-03T15:42:08.434Z"
+      }
+    },
+    {
+      "type": "message",
+      "message": {
+        "messageId": "79f22cad-dd4b-4b12-b4d0-41e3f188b90a",
+        "contextId": "3ba901ad-4f71-4e9b-ac64-083b86ccb75c",
+        "taskId": "paper_scout->skeptic",
+        "from": "paper_scout",
+        "to": "skeptic",
+        "kind": "finding",
+        "text": "Paper Scout: I pulled 4 sources. These are claims, not a conclusion.\n[1] A bibliometric analysis on the current situation and hot trends of the impact of microplastics on soil based on CiteSpace (arXiv, 2025)\nhttp://arxiv.org/abs/2507.01520v1\n\"These analyses involve keyword co - occurrence, clustering, burst term identification, as well as co - occurrence analysis of authors and institutions. Microplastics can accumulate in soil, transfer through food chains, and ultimately affect human health, making the research on them essential for effective pollution control.\"\n[2] MicroDetect-Net (MDN): Leveraging Deep Learning to Detect Microplastics in Clam Blood, a Step Towards Human Blood Analysis (arXiv, 2025)\nhttp://arxiv.org/abs/2508.19021v1\n\"These particles, which are smaller than 5 millimeters in size, are no less harmful to humans than to the environment. Toxicity research on microplastics has shown that exposure may cause liver infection, intestinal injuries, and gut flora imbalance, leading to numerous potential health hazards.\"\n[3] Morphological Detection and Classification of Microplastics and Nanoplastics Emerged from Consumer Products by Deep Learning (arXiv, 2024)\nhttp://arxiv.org/abs/2409.13688v2\n\"Plastic pollution presents an escalating global issue, impacting health and environmental systems, with micro- and nanoplastics found across mediums from potable water to air.\"\n[4] Effects of Microplastics on Fish and in Human Health (OpenAlex, 2022)\nhttps://doi.org/10.3389/fenvs.2022.827289\n\"Microplastics (MPs) are regarded as a global issue due to their toxicity effects on fish and humans.\"\nPacket is ready for the Skeptic.",
+        "createdAt": "2026-12-03T15:42:08.434Z"
+      }
+    },
+    {
+      "type": "message",
+      "message": {
+        "messageId": "32927723-70de-4d44-b8e1-e0c1ada4bedd",
+        "contextId": "3ba901ad-4f71-4e9b-ac64-083b86ccb75c",
+        "taskId": "skeptic->fact_checker",
+        "from": "skeptic",
+        "to": "fact_checker",
+        "kind": "challenge",
+        "text": "Holding the claims up to the question.\n\nThe titles sit close to the question. I still want the quotes checked before anyone writes a verdict.\n\nFact-checker, verify the quotes before the Scribe writes.",
+        "createdAt": "2026-12-03T15:42:08.435Z"
+      }
+    },
+    {
+      "type": "message",
+      "message": {
+        "messageId": "29b75b0f-1726-4e2a-b3cf-48542b1e468b",
+        "contextId": "3ba901ad-4f71-4e9b-ac64-083b86ccb75c",
+        "taskId": "fact_checker->scribe",
+        "from": "fact_checker",
+        "to": "scribe",
+        "kind": "verdict",
+        "text": "Quote check against the fetched text.\n\nc1 verified. Excerpt is inside the fetched text. Microplastics and human health.\nc2 verified. Excerpt is inside the fetched text. Microplastics.\nc3 verified. Excerpt is inside the fetched text. Brain health and pollution.\nc4 verified. Excerpt is inside the fetched text. Microplastics and our health: What the science says.\nc5 verified. Excerpt is inside the fetched text. A bibliometric analysis on the current situation and hot trends of the impact of microplastics on soil based on CiteSpace.\nc6 verified. Excerpt is inside the fetched text. MicroDetect-Net (MDN): Leveraging Deep Learning to Detect Microplastics in Clam Blood, a Step Towards Human Blood Analysis.\nc7 verified. Excerpt is inside the fetched text. Morphological Detection and Classification of Microplastics and Nanoplastics Emerged from Consumer Products by Deep Learning.\nc8 verified. Excerpt is inside the fetched text. Effects of Microplastics on Fish and in Human Health.\n\nVerified 8, partial 0, rejected 0.\nScribe, cite verified and partial only. Rejected quotes stay out of the brief.",
+        "createdAt": "2026-12-03T15:42:08.436Z"
+      }
+    },
+    {
+      "type": "message",
+      "message": {
+        "messageId": "91345d28-4eee-417a-b674-3eaca0dc127a",
+        "contextId": "3ba901ad-4f71-4e9b-ac64-083b86ccb75c",
+        "taskId": "scribe->user",
+        "from": "scribe",
+        "to": "user",
+        "kind": "brief",
+        "text": "Brief is in. Confidence 90 out of 100, from the quote check, not from my mood.\n\nThe fetched pages support a narrow reading. The effects of microplastics on human health are a subject of ongoing study. \" Microplastics cause pollution by entering natural ecosystems from a variety of sources, including cosmetics, clothing, construction, renovation, food packaging, and industrial processes. The effects of pollution on the brain are felt throughout the lifespan. The Skeptic held this back: The titles sit close to the question. I still want the quotes checked before anyone writes a verdict. They do not, on their own, close the question.\n\nOpen questions: 1. Citations are on the brief, and rejected quotes are marked so you can see what we threw out.",
+        "createdAt": "2026-12-03T15:42:08.437Z"
+      }
+    },
+    {
+      "type": "brief",
+      "brief": {
+        "question": "What are the health effects of microplastics?",
+        "mode": "demo",
+        "provider": "recording",
+        "answer": "The fetched pages support a narrow reading. The effects of microplastics on human health are a subject of ongoing study. \" Microplastics cause pollution by entering natural ecosystems from a variety of sources, including cosmetics, clothing, construction, renovation, food packaging, and industrial processes. The effects of pollution on the brain are felt throughout the lifespan. The Skeptic held this back: The titles sit close to the question. I still want the quotes checked before anyone writes a verdict. They do not, on their own, close the question.",
+        "markdown": "# What are the health effects of microplastics?\n\n## Short answer\nThe fetched pages support a narrow reading. The effects of microplastics on human health are a subject of ongoing study. \" Microplastics cause pollution by entering natural ecosystems from a variety of sources, including cosmetics, clothing, construction, renovation, food packaging, and industrial processes. The effects of pollution on the brain are felt throughout the lifespan. The Skeptic held this back: The titles sit close to the question. I still want the quotes checked before anyone writes a verdict. They do not, on their own, close the question.\n\n## What the sources support\n- The effects of microplastics on human health are a subject of ongoing study. ([c1](https://en.wikipedia.org/wiki/Microplastics_and_human_health))\n- \" Microplastics cause pollution by entering natural ecosystems from a variety of sources, including cosmetics, clothing, construction, renovation, food packaging, and industrial processes. ([c2](https://en.wikipedia.org/wiki/Microplastics))\n- The effects of pollution on the brain are felt throughout the lifespan. ([c3](https://en.wikipedia.org/wiki/Brain_health_and_pollution))\n- Microplastics and our health: What the science says ([c4](https://med.stanford.edu/news/insights/2025/01/microplastics-in-body-polluted-tiny-plastic-fragments.html))\n- These analyses involve keyword co - occurrence, clustering, burst term identification, as well as co - occurrence analysis of authors and institutions. ([c5](http://arxiv.org/abs/2507.01520v1))\n- These particles, which are smaller than 5 millimeters in size, are no less harmful to humans than to the environment. ([c6](http://arxiv.org/abs/2508.19021v1))\n- Plastic pollution presents an escalating global issue, impacting health and environmental systems, with micro- and nanoplastics found across mediums from potable water to air. ([c7](http://arxiv.org/abs/2409.13688v2))\n- Microplastics (MPs) are regarded as a global issue due to their toxicity effects on fish and humans. ([c8](https://doi.org/10.3389/fenvs.2022.827289))\n\n## What they do not support\n- The titles sit close to the question. I still want the quotes checked before anyone writes a verdict.\n\n## Confidence\n90 / 100. The score is the share of quotes that matched fetched text, with a penalty when the packet is thin. It is not a probability that a decision will work.\n\n## Open questions\n- What would change the brief if it showed up next week.\n\n## Sources\n1. Microplastics and human health (Wikipedia, verified). https://en.wikipedia.org/wiki/Microplastics_and_human_health\n2. Microplastics (Wikipedia, verified). https://en.wikipedia.org/wiki/Microplastics\n3. Brain health and pollution (Wikipedia, verified). https://en.wikipedia.org/wiki/Brain_health_and_pollution\n4. Microplastics and our health: What the science says (web, verified). https://med.stanford.edu/news/insights/2025/01/microplastics-in-body-polluted-tiny-plastic-fragments.html\n5. A bibliometric analysis on the current situation and hot trends of the impact of microplastics on soil based on CiteSpace (arXiv, verified). http://arxiv.org/abs/2507.01520v1\n6. MicroDetect-Net (MDN): Leveraging Deep Learning to Detect Microplastics in Clam Blood, a Step Towards Human Blood Analysis (arXiv, verified). http://arxiv.org/abs/2508.19021v1\n7. Morphological Detection and Classification of Microplastics and Nanoplastics Emerged from Consumer Products by Deep Learning (arXiv, verified). http://arxiv.org/abs/2409.13688v2\n8. Effects of Microplastics on Fish and in Human Health (OpenAlex, verified). https://doi.org/10.3389/fenvs.2022.827289\n\nKeyless gather. Public sources, extractive brief, no model call.",
+        "confidence": 90,
+        "openQuestions": [
+          "What would change the brief if it showed up next week."
+        ],
+        "citations": [
+          {
+            "id": "c1",
+            "title": "Microplastics and human health",
+            "url": "https://en.wikipedia.org/wiki/Microplastics_and_human_health",
+            "kind": "wikipedia",
+            "excerpt": "The effects of microplastics on human health are a subject of ongoing study.",
+            "status": "verified"
+          },
+          {
+            "id": "c2",
+            "title": "Microplastics",
+            "url": "https://en.wikipedia.org/wiki/Microplastics",
+            "kind": "wikipedia",
+            "excerpt": "\" Microplastics cause pollution by entering natural ecosystems from a variety of sources, including cosmetics, clothing, construction, renovation, food packaging, and industrial processes. However, there are different microplastic remediation strategies that can help mitigate the effects of plastic pollution.",
+            "status": "verified"
+          },
+          {
+            "id": "c3",
+            "title": "Brain health and pollution",
+            "url": "https://en.wikipedia.org/wiki/Brain_health_and_pollution",
+            "kind": "wikipedia",
+            "excerpt": "The effects of pollution on the brain are felt throughout the lifespan.",
+            "status": "verified"
+          },
+          {
+            "id": "c4",
+            "title": "Microplastics and our health: What the science says",
+            "url": "https://med.stanford.edu/news/insights/2025/01/microplastics-in-body-polluted-tiny-plastic-fragments.html",
+            "kind": "web",
+            "excerpt": "Microplastics and our health: What the science says",
+            "status": "verified"
+          },
+          {
+            "id": "c5",
+            "title": "A bibliometric analysis on the current situation and hot trends of the impact of microplastics on soil based on CiteSpace",
+            "url": "http://arxiv.org/abs/2507.01520v1",
+            "kind": "arxiv",
+            "excerpt": "These analyses involve keyword co - occurrence, clustering, burst term identification, as well as co - occurrence analysis of authors and institutions. Microplastics can accumulate in soil, transfer through food chains, and ultimately affect human health, making the research on them essential for effective pollution control.",
+            "status": "verified"
+          },
+          {
+            "id": "c6",
+            "title": "MicroDetect-Net (MDN): Leveraging Deep Learning to Detect Microplastics in Clam Blood, a Step Towards Human Blood Analysis",
+            "url": "http://arxiv.org/abs/2508.19021v1",
+            "kind": "arxiv",
+            "excerpt": "These particles, which are smaller than 5 millimeters in size, are no less harmful to humans than to the environment. Toxicity research on microplastics has shown that exposure may cause liver infection, intestinal injuries, and gut flora imbalance, leading to numerous potential health hazards.",
+            "status": "verified"
+          },
+          {
+            "id": "c7",
+            "title": "Morphological Detection and Classification of Microplastics and Nanoplastics Emerged from Consumer Products by Deep Learning",
+            "url": "http://arxiv.org/abs/2409.13688v2",
+            "kind": "arxiv",
+            "excerpt": "Plastic pollution presents an escalating global issue, impacting health and environmental systems, with micro- and nanoplastics found across mediums from potable water to air.",
+            "status": "verified"
+          },
+          {
+            "id": "c8",
+            "title": "Effects of Microplastics on Fish and in Human Health",
+            "url": "https://doi.org/10.3389/fenvs.2022.827289",
+            "kind": "openalex",
+            "excerpt": "Microplastics (MPs) are regarded as a global issue due to their toxicity effects on fish and humans.",
+            "status": "verified"
+          }
+        ],
+        "capturedAt": "2026-12-03T15:42:08.437Z"
+      }
+    }
+  ],
+  "brief": {
+    "question": "What are the health effects of microplastics?",
+    "mode": "demo",
+    "provider": "recording",
+    "answer": "The fetched pages support a narrow reading. The effects of microplastics on human health are a subject of ongoing study. \" Microplastics cause pollution by entering natural ecosystems from a variety of sources, including cosmetics, clothing, construction, renovation, food packaging, and industrial processes. The effects of pollution on the brain are felt throughout the lifespan. The Skeptic held this back: The titles sit close to the question. I still want the quotes checked before anyone writes a verdict. They do not, on their own, close the question.",
+    "markdown": "# What are the health effects of microplastics?\n\n## Short answer\nThe fetched pages support a narrow reading. The effects of microplastics on human health are a subject of ongoing study. \" Microplastics cause pollution by entering natural ecosystems from a variety of sources, including cosmetics, clothing, construction, renovation, food packaging, and industrial processes. The effects of pollution on the brain are felt throughout the lifespan. The Skeptic held this back: The titles sit close to the question. I still want the quotes checked before anyone writes a verdict. They do not, on their own, close the question.\n\n## What the sources support\n- The effects of microplastics on human health are a subject of ongoing study. ([c1](https://en.wikipedia.org/wiki/Microplastics_and_human_health))\n- \" Microplastics cause pollution by entering natural ecosystems from a variety of sources, including cosmetics, clothing, construction, renovation, food packaging, and industrial processes. ([c2](https://en.wikipedia.org/wiki/Microplastics))\n- The effects of pollution on the brain are felt throughout the lifespan. ([c3](https://en.wikipedia.org/wiki/Brain_health_and_pollution))\n- Microplastics and our health: What the science says ([c4](https://med.stanford.edu/news/insights/2025/01/microplastics-in-body-polluted-tiny-plastic-fragments.html))\n- These analyses involve keyword co - occurrence, clustering, burst term identification, as well as co - occurrence analysis of authors and institutions. ([c5](http://arxiv.org/abs/2507.01520v1))\n- These particles, which are smaller than 5 millimeters in size, are no less harmful to humans than to the environment. ([c6](http://arxiv.org/abs/2508.19021v1))\n- Plastic pollution presents an escalating global issue, impacting health and environmental systems, with micro- and nanoplastics found across mediums from potable water to air. ([c7](http://arxiv.org/abs/2409.13688v2))\n- Microplastics (MPs) are regarded as a global issue due to their toxicity effects on fish and humans. ([c8](https://doi.org/10.3389/fenvs.2022.827289))\n\n## What they do not support\n- The titles sit close to the question. I still want the quotes checked before anyone writes a verdict.\n\n## Confidence\n90 / 100. The score is the share of quotes that matched fetched text, with a penalty when the packet is thin. It is not a probability that a decision will work.\n\n## Open questions\n- What would change the brief if it showed up next week.\n\n## Sources\n1. Microplastics and human health (Wikipedia, verified). https://en.wikipedia.org/wiki/Microplastics_and_human_health\n2. Microplastics (Wikipedia, verified). https://en.wikipedia.org/wiki/Microplastics\n3. Brain health and pollution (Wikipedia, verified). https://en.wikipedia.org/wiki/Brain_health_and_pollution\n4. Microplastics and our health: What the science says (web, verified). https://med.stanford.edu/news/insights/2025/01/microplastics-in-body-polluted-tiny-plastic-fragments.html\n5. A bibliometric analysis on the current situation and hot trends of the impact of microplastics on soil based on CiteSpace (arXiv, verified). http://arxiv.org/abs/2507.01520v1\n6. MicroDetect-Net (MDN): Leveraging Deep Learning to Detect Microplastics in Clam Blood, a Step Towards Human Blood Analysis (arXiv, verified). http://arxiv.org/abs/2508.19021v1\n7. Morphological Detection and Classification of Microplastics and Nanoplastics Emerged from Consumer Products by Deep Learning (arXiv, verified). http://arxiv.org/abs/2409.13688v2\n8. Effects of Microplastics on Fish and in Human Health (OpenAlex, verified). https://doi.org/10.3389/fenvs.2022.827289\n\nKeyless gather. Public sources, extractive brief, no model call.",
+    "confidence": 90,
+    "openQuestions": [
+      "What would change the brief if it showed up next week."
+    ],
+    "citations": [
+      {
+        "id": "c1",
+        "title": "Microplastics and human health",
+        "url": "https://en.wikipedia.org/wiki/Microplastics_and_human_health",
+        "kind": "wikipedia",
+        "excerpt": "The effects of microplastics on human health are a subject of ongoing study.",
+        "status": "verified"
+      },
+      {
+        "id": "c2",
+        "title": "Microplastics",
+        "url": "https://en.wikipedia.org/wiki/Microplastics",
+        "kind": "wikipedia",
+        "excerpt": "\" Microplastics cause pollution by entering natural ecosystems from a variety of sources, including cosmetics, clothing, construction, renovation, food packaging, and industrial processes. However, there are different microplastic remediation strategies that can help mitigate the effects of plastic pollution.",
+        "status": "verified"
+      },
+      {
+        "id": "c3",
+        "title": "Brain health and pollution",
+        "url": "https://en.wikipedia.org/wiki/Brain_health_and_pollution",
+        "kind": "wikipedia",
+        "excerpt": "The effects of pollution on the brain are felt throughout the lifespan.",
+        "status": "verified"
+      },
+      {
+        "id": "c4",
+        "title": "Microplastics and our health: What the science says",
+        "url": "https://med.stanford.edu/news/insights/2025/01/microplastics-in-body-polluted-tiny-plastic-fragments.html",
+        "kind": "web",
+        "excerpt": "Microplastics and our health: What the science says",
+        "status": "verified"
+      },
+      {
+        "id": "c5",
+        "title": "A bibliometric analysis on the current situation and hot trends of the impact of microplastics on soil based on CiteSpace",
+        "url": "http://arxiv.org/abs/2507.01520v1",
+        "kind": "arxiv",
+        "excerpt": "These analyses involve keyword co - occurrence, clustering, burst term identification, as well as co - occurrence analysis of authors and institutions. Microplastics can accumulate in soil, transfer through food chains, and ultimately affect human health, making the research on them essential for effective pollution control.",
+        "status": "verified"
+      },
+      {
+        "id": "c6",
+        "title": "MicroDetect-Net (MDN): Leveraging Deep Learning to Detect Microplastics in Clam Blood, a Step Towards Human Blood Analysis",
+        "url": "http://arxiv.org/abs/2508.19021v1",
+        "kind": "arxiv",
+        "excerpt": "These particles, which are smaller than 5 millimeters in size, are no less harmful to humans than to the environment. Toxicity research on microplastics has shown that exposure may cause liver infection, intestinal injuries, and gut flora imbalance, leading to numerous potential health hazards.",
+        "status": "verified"
+      },
+      {
+        "id": "c7",
+        "title": "Morphological Detection and Classification of Microplastics and Nanoplastics Emerged from Consumer Products by Deep Learning",
+        "url": "http://arxiv.org/abs/2409.13688v2",
+        "kind": "arxiv",
+        "excerpt": "Plastic pollution presents an escalating global issue, impacting health and environmental systems, with micro- and nanoplastics found across mediums from potable water to air.",
+        "status": "verified"
+      },
+      {
+        "id": "c8",
+        "title": "Effects of Microplastics on Fish and in Human Health",
+        "url": "https://doi.org/10.3389/fenvs.2022.827289",
+        "kind": "openalex",
+        "excerpt": "Microplastics (MPs) are regarded as a global issue due to their toxicity effects on fish and humans.",
+        "status": "verified"
+      }
+    ],
+    "capturedAt": "2026-12-03T15:42:08.437Z"
+  }
+}

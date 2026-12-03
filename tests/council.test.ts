@@ -5,7 +5,7 @@ import test from "node:test";
 import { matchDemo } from "../lib/demo";
 import { finchCanonical, finchSecretBytes, finchSignature } from "../lib/finch-sign";
 import { citationSkill } from "../lib/skills";
-import { bestExcerpt, parseArxiv, parseDuckDuckGo } from "../lib/sources";
+import { bestExcerpt, parseArxiv, parseDuckDuckGo, wikiQueries } from "../lib/sources";
 import { renderBrief } from "../lib/brief";
 import { buildClaims, confidenceFrom, verifyClaims } from "../lib/verify";
 import type { SourceDoc } from "../lib/types";
@@ -111,4 +111,11 @@ test("best excerpt is a verbatim slice, so the quote check can find it again", (
   const source = doc({ text, excerpt, url: "https://example.test/x" });
   const [claim] = verifyClaims(buildClaims([source]), [source]);
   assert.equal(claim.status, "verified");
+});
+
+test("wikipedia queries attach context words to an acronym", () => {
+  const queries = wikiQueries("How ready is UPI for small street vendors?");
+  assert.ok(queries.some((query) => /UPI/i.test(query) && /street|vendor/i.test(query)));
+  const named = wikiQueries("What are the health effects of microplastics?");
+  assert.equal(named.some((query) => /^What$/i.test(query.trim())), false);
 });

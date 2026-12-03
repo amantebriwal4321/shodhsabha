@@ -1,4 +1,4 @@
-import { clip, collapse, decodeEntities, overlapRatio, searchTerms } from "./text";
+import { clip, collapse, decodeEntities, normalize, overlapRatio, questionTokens, searchTerms } from "./text";
 import type { SourceDoc, SourceKind } from "./types";
 
 const UA = "ShodhSabha/0.1 (research council demo; +https://github.com)";
@@ -139,14 +139,35 @@ export async function searchOpenAlex(question: string): Promise<SourceDoc[]> {
   return docs;
 }
 
-function wikiQueries(question: string): string[] {
+export function wikiQueries(question: string): string[] {
   const terms = searchTerms(question);
-  const names = question.match(/\b[A-Z][a-z]{3,}\b/g) ?? [];
+  const termList = terms.split(" ").filter(Boolean);
+  const nameStop = new Set(["What", "How", "Why", "When", "Where", "Which", "Who", "Whose", "Is", "Are", "Can", "Does", "Did", "Do", "Should", "Would", "Will", "The", "This", "That"]);
+  const names = (question.match(/\b[A-Z][a-z]{3,}\b/g) ?? []).filter((name) => !nameStop.has(name));
   const acronyms = question.match(/\b[A-Z]{2,}\b/g) ?? [];
-  const queries = [terms, acronyms.join(" "), names.join(" "), question];
-  // "UPI" alone finds the article, the full phrase finds the context.
-  if (acronyms.length) queries.splice(2, 0, `${acronyms[0]} ${terms.split(" ").slice(0, 2).join(" ")}`);
-  return [...new Set(queries.map((query) => collapse(query)).filter((query) => query.length > 2))].slice(0, 4);
+  const context = termList.filter((term) => !acronyms.some((item) => item.toLowerCase() === term));
+  const queries = [terms, question];
+  for (const acronym of acronyms) {
+    // Keep the bare acronym so every common sense is a candidate, then
+    // add the other question words so the right sense can rise.
+    queries.push(acronym);
+    if (context.length) queries.push(`${acronym} ${context.slice(0, 4).join(" ")}`);
+  }
+  if (names.length) queries.push(names.join(" "));
+  return [...new Set(queries.map((query) => collapse(query)).filter((query) => query.length > 2))].slice(0, 6);
+}
+
+function wikiRank(question: string, title: string, text: string): number {
+  const acronyms = question.match(/\b[A-Z]{2,}\b/g) ?? [];
+  const context = questionTokens(question).filter((term) => !acronyms.some((item) => item.toLowerCase() === term));
+  let score = overlapRatio(question, `${title} ${text.slice(0, 1800)}`);
+  if (acronyms.length && context.length) {
+    const hay = normalize(`${title} ${text}`);
+    const hits = context.filter((term) => hay.includes(term)).length;
+    if (hits > 0) score += 0.25 * (hits / context.length);
+  }
+  if (/\(disambiguation\)$/i.test(title) || /^[A-Z]{2,5}$/.test(title)) score *= 0.15;
+  return score;
 }
 
 export async function searchWikipedia(question: string): Promise<SourceDoc[]> {
@@ -189,7 +210,7 @@ export async function searchWikipedia(question: string): Promise<SourceDoc[]> {
           url: "https://en.wikipedia.org/wiki/" + encodeURIComponent(pageTitle.replace(/ /g, "_")),
           excerpt,
           text,
-          rank: overlapRatio(question, `${pageTitle} ${excerpt}`),
+          rank: wikiRank(question, pageTitle, text),
         };
       } catch {
         return null;
