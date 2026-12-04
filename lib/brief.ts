@@ -1,11 +1,23 @@
-import { firstSentence } from "./text";
+import {
+  answerFrom,
+  disagreementsFrom,
+  findingsFrom,
+  stanceFrom,
+} from "./decision";
 import { kindLabel } from "./sources";
-import type { Brief, Claim, ClaimStatus } from "./types";
+import { firstSentence } from "./text";
+import type { Brief, Claim, ClaimStatus, Disagreement, Finding } from "./types";
 
 const STATUS_WORD: Record<ClaimStatus, string> = {
   verified: "verified",
   partial: "partial",
   rejected: "rejected",
+};
+
+const RULING_WORD: Record<Disagreement["ruling"], string> = {
+  upheld: "upheld",
+  overruled: "overruled",
+  noted: "noted",
 };
 
 export function renderBrief(input: {
@@ -18,10 +30,39 @@ export function renderBrief(input: {
   claims: Claim[];
   challenges: string[];
   capturedAt?: string;
+  stance?: string;
+  findings?: Finding[];
+  disagreements?: Disagreement[];
 }): Brief {
+  const findings = input.findings ?? findingsFrom(input.question, input.claims);
+  const disagreements =
+    input.disagreements ?? disagreementsFrom(input.question, input.claims, input.challenges);
+  const stance = input.stance || stanceFrom(input.question, input.claims, findings);
   const citeable = input.claims.filter((claim) => claim.status !== "rejected");
   const lines: string[] = [];
   lines.push(`# ${input.question}`);
+  lines.push("");
+  lines.push("## Decision");
+  lines.push(stance);
+  lines.push("");
+  lines.push("## Findings");
+  if (findings.length === 0) {
+    lines.push("Nothing survived the quote check.");
+  } else {
+    for (const finding of findings) {
+      lines.push(`- ${finding.strength}. ${finding.text} ([${finding.id}](${finding.url})) ${finding.why}`);
+    }
+  }
+  lines.push("");
+  lines.push("## Where the council disagreed");
+  if (disagreements.length === 0) {
+    lines.push("No flag was raised.");
+  } else {
+    for (const item of disagreements) {
+      const who = item.claimId ? `${item.claimId}, ` : "";
+      lines.push(`- ${who}${RULING_WORD[item.ruling]}. Skeptic: ${item.skeptic} Checker: ${item.checker}`);
+    }
+  }
   lines.push("");
   lines.push("## Short answer");
   lines.push(input.answer);
@@ -51,9 +92,8 @@ export function renderBrief(input: {
   lines.push("");
   lines.push("## Sources");
   input.claims.forEach((claim, index) => {
-    const year = "";
     lines.push(
-      `${index + 1}. ${claim.title}${year} (${kindLabel(claim.kind)}, ${STATUS_WORD[claim.status]}). ${claim.url}`,
+      `${index + 1}. ${claim.title} (${kindLabel(claim.kind)}, ${STATUS_WORD[claim.status]}). ${claim.url}`,
     );
   });
   if (input.mode === "demo") {
@@ -83,6 +123,58 @@ export function renderBrief(input: {
       excerpt: claim.excerpt,
       status: claim.status,
     })),
+    stance,
+    findings,
+    disagreements,
     capturedAt: input.capturedAt,
   };
+}
+
+export function enrichBrief(brief: Brief): Brief {
+  if (brief.stance && brief.findings && brief.findings.length && brief.disagreements) return brief;
+  const claims: Claim[] = brief.citations.map((citation) => ({
+    id: citation.id,
+    sourceId: citation.id,
+    title: citation.title,
+    url: citation.url,
+    kind: citation.kind,
+    excerpt: citation.excerpt,
+    status: citation.status,
+    note:
+      citation.status === "verified"
+        ? "Excerpt is inside the fetched text."
+        : citation.status === "partial"
+          ? "Most excerpt words appear in the fetched text."
+          : "Excerpt does not match the fetched text.",
+  }));
+  const challenges = challengesFromMarkdown(brief.markdown);
+  const findings = brief.findings?.length ? brief.findings : findingsFrom(brief.question, claims);
+  const disagreements = brief.disagreements?.length
+    ? brief.disagreements
+    : disagreementsFrom(brief.question, claims, challenges);
+  const stance = brief.stance || stanceFrom(brief.question, claims, findings);
+  const stale = /^The fetched pages support a narrow reading|^The scouts fetched|^I cannot answer/.test(brief.answer);
+  const answer = !brief.answer || stale ? answerFrom(brief.question, claims, findings) : brief.answer;
+  return renderBrief({
+    question: brief.question,
+    mode: brief.mode,
+    provider: brief.provider,
+    answer,
+    confidence: brief.confidence,
+    openQuestions: brief.openQuestions,
+    claims,
+    challenges,
+    findings,
+    disagreements,
+    stance,
+    capturedAt: brief.capturedAt,
+  });
+}
+
+function challengesFromMarkdown(markdown: string): string[] {
+  const part = markdown.split("## What they do not support")[1]?.split("## ")[0] ?? "";
+  return part
+    .split("\n")
+    .map((line) => line.replace(/^- /, "").trim())
+    .filter((line) => line.length > 0);
 }

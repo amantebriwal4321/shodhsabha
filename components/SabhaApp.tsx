@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { COUNCIL, agentById } from "@/lib/agents";
-import type { A2AMessage, AgentId, Brief, Citation, SponsorNote } from "@/lib/types";
+import type { A2AMessage, AgentId, Brief, Citation, Disagreement, Finding, SponsorNote } from "@/lib/types";
 
 type DemoChip = { id: string; question: string; blurb: string };
 type Health = {
@@ -15,28 +15,54 @@ type SeatState = "idle" | "speaking" | "done";
 type Phase = "idle" | "running" | "done" | "failed";
 
 const FALLBACK_DEMOS: DemoChip[] = [
-  { id: "hallucination", question: "What does the latest evidence say about LLM hallucination fixes?", blurb: "Papers, then a skeptic" },
-  { id: "cloud-kitchen", question: "Is it worth opening a cloud kitchen in Koramangala?", blurb: "A local bet, thin evidence" },
-  { id: "microplastics", question: "What are the health effects of microplastics?", blurb: "Papers, open questions" },
+  {
+    id: "hallucination",
+    question: "What does the latest evidence say about LLM hallucination fixes?",
+    blurb: "Papers against an encyclopedia page",
+  },
+  {
+    id: "cloud-kitchen",
+    question: "Is it worth opening a cloud kitchen in Koramangala?",
+    blurb: "Refuses a yes when the money is missing",
+  },
+  {
+    id: "microplastics",
+    question: "What are the health effects of microplastics?",
+    blurb: "What the reviews support, and the gap",
+  },
 ];
 
+const KICKER: Record<string, string> = {
+  hallucination: "Latest evidence",
+  "cloud-kitchen": "A local bet",
+  microplastics: "Health effects",
+};
+
 const DOING: Record<string, string> = {
-  planner: "Splitting the question into lines of inquiry",
-  web_scout: "Reading Wikipedia and the open web",
-  paper_scout: "Searching arXiv, OpenAlex and journals",
-  skeptic: "Challenging claims that do not answer it",
-  fact_checker: "Matching every quote to the fetched text",
-  scribe: "Writing the cited brief",
+  planner: "splitting the question",
+  web_scout: "reading the open web",
+  paper_scout: "searching papers",
+  skeptic: "challenging weak claims",
+  fact_checker: "ruling on each flag",
+  scribe: "writing the decision",
 };
 
 const IDLE: Record<string, string> = {
   planner: "Sets the plan",
-  web_scout: "Brings back web pages",
+  web_scout: "Brings back pages",
   paper_scout: "Brings back papers",
   skeptic: "Pushes back",
-  fact_checker: "Checks quotes in code",
-  scribe: "Writes last",
+  fact_checker: "Rules in code",
+  scribe: "Writes the decision",
 };
+
+const PHASES = [
+  { id: "plan", label: "Plan" },
+  { id: "gather", label: "Gather" },
+  { id: "challenge", label: "Challenge" },
+  { id: "rule", label: "Rule" },
+  { id: "write", label: "Write" },
+];
 
 const KIND_LABEL: Record<string, string> = {
   task: "Task",
@@ -55,10 +81,16 @@ const SOURCE_LABEL: Record<string, string> = {
   crossref: "Crossref",
 };
 
-const STATUS_COPY: Record<string, string> = {
-  verified: "Verified",
-  partial: "Partial",
-  rejected: "Rejected",
+const STRENGTH_LABEL: Record<string, string> = {
+  strong: "Strong",
+  moderate: "Moderate",
+  weak: "Weak",
+};
+
+const RULING_LABEL: Record<string, string> = {
+  upheld: "Upheld",
+  overruled: "Overruled",
+  noted: "Noted",
 };
 
 class FriendlyError extends Error {}
@@ -75,6 +107,7 @@ async function readSSE(response: Response, onEvent: (event: string, data: Record
     const chunks = buffer.split("\n\n");
     buffer = chunks.pop() ?? "";
     for (const chunk of chunks) {
+      if (chunk.startsWith(":")) continue;
       let event = "message";
       const dataLines: string[] = [];
       for (const line of chunk.split("\n")) {
@@ -85,7 +118,7 @@ async function readSSE(response: Response, onEvent: (event: string, data: Record
       try {
         onEvent(event, JSON.parse(dataLines.join("\n")) as Record<string, unknown>);
       } catch {
-        /* a half-written chunk is skipped, not shown */
+        /* a half written chunk is skipped */
       }
     }
   }
@@ -108,17 +141,45 @@ function Mark({ size = 34 }: { size?: number }) {
 function Monogram({ id, size = 34 }: { id: AgentId; size?: number }) {
   const agent = agentById(id);
   return (
-    <span className="mono" style={{ width: size, height: size, background: `color-mix(in srgb, ${agent.color} 22%, transparent)`, borderColor: agent.color, color: agent.color }}>
+    <span
+      className="mono"
+      style={{
+        width: size,
+        height: size,
+        background: `color-mix(in srgb, ${agent.color} 22%, transparent)`,
+        borderColor: agent.color,
+        color: agent.color,
+      }}
+    >
       {agent.hindi.slice(0, 1) || "·"}
     </span>
   );
 }
 
 function friendly(message: string): string {
-  if (/timed? ?out|abort|504|gateway/i.test(message)) return "The council ran out of time on that one. Try a shorter or more specific question.";
-  if (/characters|ask a question/i.test(message)) return "Ask a question, up to 500 characters.";
-  if (/429|rate/i.test(message)) return "Too many questions at once. Give it a minute and try again.";
+  if (/already in session|few seconds/i.test(message)) return "The council is already in session. Wait a few seconds and try again.";
+  if (/timed? ?out|abort|504|gateway/i.test(message)) return "The council ran out of time on that one. Try a shorter question, or pick a sample.";
+  if (/characters|ask a question|too short/i.test(message)) return "Ask a question, from 3 to 500 characters.";
+  if (/429|rate|too many/i.test(message)) return "Too many questions at once. Give it a minute and try again.";
+  if (message && message.length < 180 && !/error|exception|stack|undefined/i.test(message)) return message;
   return "The council hit a snag and could not finish. Try again, or pick one of the samples.";
+}
+
+function RichText({ text }: { text: string }) {
+  const parts = text.split(/(\(c\d+\))/g);
+  return (
+    <>
+      {parts.map((part, index) => {
+        const match = part.match(/^\((c\d+)\)$/);
+        if (!match) return <span key={index}>{part}</span>;
+        return (
+          <a key={index} className="cite-ref" href={`#claim-${match[1]}`}>
+            {match[1]}
+          </a>
+        );
+      })}
+    </>
+  );
 }
 
 function Meter({ value }: { value: number }) {
@@ -136,8 +197,46 @@ function Meter({ value }: { value: number }) {
         <b style={{ left: "45%" }} />
         <b style={{ left: "75%" }} />
       </div>
-      <p className="meter-note">Share of quotes that matched the fetched text, less a penalty for a thin packet.</p>
+      <p className="meter-note">Share of quotes that matched the fetched text. Not a promise the decision is right.</p>
     </div>
+  );
+}
+
+function FindingCard({ finding }: { finding: Finding }) {
+  return (
+    <li id={`claim-${finding.id}`} className={`finding ${finding.strength}`} data-testid="finding">
+      <div className="quote-head">
+        <span className={`badge ${finding.strength}`}>{STRENGTH_LABEL[finding.strength]}</span>
+        <span className="chip">{SOURCE_LABEL[finding.kind] ?? "Web"}</span>
+        <span className="chip">{finding.id}</span>
+      </div>
+      <p className="finding-text">{finding.text}</p>
+      <a href={finding.url} target="_blank" rel="noreferrer" className="quote-title">
+        {finding.title}
+      </a>
+      <p className="quote-why">{finding.why}</p>
+    </li>
+  );
+}
+
+function Clash({ item }: { item: Disagreement }) {
+  return (
+    <li className={`clash ${item.ruling}`} data-testid="disagreement">
+      <div className="voice skeptic">
+        <header>
+          <b>Sangshayi</b>
+          {item.claimId ? <span className="chip">{item.claimId}</span> : null}
+        </header>
+        <p>{item.skeptic}</p>
+      </div>
+      <div className="voice checker">
+        <header>
+          <b>Pramanika</b>
+          <span className={`badge ${item.ruling}`}>{RULING_LABEL[item.ruling]}</span>
+        </header>
+        <p>{item.checker}</p>
+      </div>
+    </li>
   );
 }
 
@@ -147,7 +246,7 @@ function Quote({ citation }: { citation: Citation }) {
     <li className={`quote ${citation.status}`}>
       <div className="quote-head">
         <span className={`badge ${citation.status}`}>
-          <span aria-hidden="true">{icon}</span> {STATUS_COPY[citation.status]}
+          <span aria-hidden="true">{icon}</span> {citation.status === "verified" ? "Verified" : citation.status === "partial" ? "Partial" : "Rejected"}
         </span>
         <span className="chip">{SOURCE_LABEL[citation.kind] ?? "Web"}</span>
       </div>
@@ -160,7 +259,7 @@ function Quote({ citation }: { citation: Citation }) {
           ? "This text is inside the page the scout fetched."
           : citation.status === "partial"
             ? "Most of this text matched. Read the source before relying on it."
-            : "Could not be matched to fetched text. It is kept out of the answer."}
+            : "Could not be matched to fetched text. It stays out of the decision."}
       </p>
     </li>
   );
@@ -170,9 +269,9 @@ function Bubble({ message }: { message: A2AMessage }) {
   const [open, setOpen] = useState(false);
   const from = agentById(message.from);
   const to = agentById(message.to);
-  const long = message.text.length > 340;
+  const long = message.text.length > 280;
   return (
-    <article className="bubble" data-testid={`msg-${message.kind}`}>
+    <article className={`bubble kind-${message.kind}`} data-testid={`msg-${message.kind}`}>
       <Monogram id={message.from} size={30} />
       <div className="bubble-body">
         <header>
@@ -183,7 +282,7 @@ function Bubble({ message }: { message: A2AMessage }) {
         </header>
         <p className={long && !open ? "clamped" : ""}>{message.text}</p>
         {long ? (
-          <button type="button" className="link" onClick={() => setOpen((v) => !v)}>
+          <button type="button" className="link" onClick={() => setOpen((value) => !value)}>
             {open ? "Show less" : "Show full message"}
           </button>
         ) : null}
@@ -200,6 +299,7 @@ export function SabhaApp() {
   const [seats, setSeats] = useState<Record<string, SeatState>>({});
   const [brief, setBrief] = useState<Brief | null>(null);
   const [mode, setMode] = useState("");
+  const [cached, setCached] = useState(false);
   const [notes, setNotes] = useState<SponsorNote[]>([]);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState<"" | "md" | "pdf">("");
@@ -210,6 +310,7 @@ export function SabhaApp() {
   const lastQuestion = useRef("");
   const abortRef = useRef<AbortController | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
+  const threadRef = useRef<HTMLDivElement>(null);
   const demos = health?.demos?.length ? health.demos : FALLBACK_DEMOS;
   const running = phase === "running";
 
@@ -235,13 +336,17 @@ export function SabhaApp() {
     return () => window.clearInterval(timer);
   }, [running]);
 
+  useEffect(() => {
+    const node = threadRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [messages.length, running]);
+
   const flip = () => {
     const next = theme === "dark" ? "light" : "dark";
     setTheme(next);
     window.localStorage.setItem("sabha-theme", next);
   };
 
-  // Which seat is working right now. The order is fixed by the council.
   const working = useMemo(() => {
     if (!running) return new Set<string>();
     const done = (id: string) => seats[id] === "done";
@@ -270,10 +375,11 @@ export function SabhaApp() {
       setError("");
       setExportError("");
       setMode("");
+      setCached(false);
       setSeats({});
       const controller = new AbortController();
       abortRef.current = controller;
-      const watchdog = window.setTimeout(() => controller.abort(), 85000);
+      const watchdog = window.setTimeout(() => controller.abort(), 75000);
       let gotBrief = false;
       let serverError = false;
       window.setTimeout(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
@@ -289,8 +395,10 @@ export function SabhaApp() {
           throw new FriendlyError(payload?.error ? friendly(payload.error) : response.status === 504 ? friendly("504") : friendly(""));
         }
         await readSSE(response, (event, data) => {
-          if (event === "meta") setMode(String(data.mode ?? ""));
-          else if (event === "status") {
+          if (event === "meta") {
+            setMode(String(data.mode ?? ""));
+            setCached(Boolean(data.cached));
+          } else if (event === "status") {
             const agent = String(data.agent ?? "");
             const state = data.state === "speaking" || data.state === "done" ? data.state : "idle";
             setSeats((current) => ({ ...current, [agent]: state }));
@@ -304,7 +412,7 @@ export function SabhaApp() {
             setError(friendly(String(data.message ?? "")));
           }
         });
-        if (!gotBrief && !serverError) setError("The council was cut short before the scribe finished. Try again.");
+        if (!gotBrief && !serverError) setError("The council was cut short before the scribe finished. Try again, or pick a sample.");
         setPhase(gotBrief ? "done" : "failed");
       } catch (err) {
         if (gotBrief) setPhase("done");
@@ -347,14 +455,39 @@ export function SabhaApp() {
   }
 
   const counts = useMemo(() => {
-    const c = { verified: 0, partial: 0, rejected: 0 };
-    for (const item of brief?.citations ?? []) c[item.status] += 1;
-    return c;
+    const tally = { verified: 0, partial: 0, rejected: 0 };
+    for (const item of brief?.citations ?? []) tally[item.status] += 1;
+    return tally;
   }, [brief]);
 
   const started = phase !== "idle";
   const usedNotes = notes.filter((note) => note.state === "used");
   const modeLabel = mode === "demo" ? "Recorded run" : mode === "keyless" ? "Keyless gather" : mode === "live" ? "Live council" : "";
+  const active = COUNCIL.filter((agent) => working.has(agent.id));
+  const nowLine =
+    active.length === 0
+      ? "Council in session"
+      : active.length === 1
+        ? `${active[0].hindi} is ${DOING[active[0].id]}`
+        : `${active.map((agent) => agent.hindi).join(" and ")} are working`;
+
+  const phaseAt = (() => {
+    if (!started) return -1;
+    if (!running && brief) return PHASES.length;
+    const done = (id: string) => seats[id] === "done";
+    if (working.has("scribe") || done("fact_checker")) return 4;
+    if (working.has("fact_checker") || done("skeptic")) return 3;
+    if (working.has("skeptic") || (done("web_scout") && done("paper_scout"))) return 2;
+    if (working.has("web_scout") || working.has("paper_scout") || done("planner")) return 1;
+    return 0;
+  })();
+
+  const stance = brief?.stance || "";
+  const cautious = /do not|nothing to decide|nearby topic|not enough|only moderate|only brush/i.test(stance);
+  const extra =
+    brief && stance && brief.answer !== stance && !brief.answer.startsWith(stance) ? brief.answer : brief && stance && brief.answer.startsWith(stance) ? brief.answer.slice(stance.length).trim() : "";
+  const findings = brief?.findings ?? [];
+  const disagreements = brief?.disagreements ?? [];
 
   return (
     <div className="page">
@@ -362,10 +495,21 @@ export function SabhaApp() {
         <a className="brand" href="/" aria-label="ShodhSabha home">
           <Mark />
           <span className="wordmark">ShodhSabha</span>
-          <span className="deva" lang="hi">शोध सभा</span>
+          <span className="deva" lang="hi">
+            शोध सभा
+          </span>
         </a>
         <div className="top-right">
-          {modeLabel ? <span className="pill live" data-testid="mode-badge">{modeLabel}</span> : <span className="pill" data-testid="mode-badge">{health ? "Ready" : "Waking up"}</span>}
+          {modeLabel ? (
+            <span className="pill live" data-testid="mode-badge">
+              {modeLabel}
+            </span>
+          ) : (
+            <span className="pill" data-testid="mode-badge">
+              {health ? "Ready" : "Waking up"}
+            </span>
+          )}
+          {cached ? <span className="pill">Cached</span> : null}
           <button type="button" className="icon-btn" onClick={flip} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} title="Theme">
             {theme === "dark" ? "☀" : "☾"}
           </button>
@@ -377,12 +521,12 @@ export function SabhaApp() {
         <section className={started ? "hero compact" : "hero"}>
           {!started ? (
             <>
-              <p className="eyebrow">Six agents. One question. Receipts attached.</p>
+              <p className="eyebrow">Six agents. One decision. Quotes checked in code.</p>
               <h1>
-                Research you can <em>check</em>, not just read.
+                A brief you can <em>decide</em> from.
               </h1>
               <p className="lede">
-                Ask anything. A council of six agents splits the work, argues in the open, and a scribe writes a short brief. Every quote is matched against the page it came from, in plain code, before it is allowed in.
+                Ask one hard question. The council fetches real pages, argues in public, and writes findings with evidence strength, the flags it upheld, and what is still open.
               </p>
             </>
           ) : null}
@@ -393,7 +537,9 @@ export function SabhaApp() {
               void convene(question);
             }}
           >
-            <label htmlFor="q" className="sr">Your question</label>
+            <label htmlFor="q" className="sr">
+              Your question
+            </label>
             <input
               id="q"
               data-testid="question-input"
@@ -408,24 +554,54 @@ export function SabhaApp() {
               {running ? "Council in session" : "Convene the sabha"}
             </button>
           </form>
-          <div className="samples" role="group" aria-label="Sample questions">
-            <span>Try</span>
+          <div className={started ? "samples compact" : "samples"} role="group" aria-label="Sample questions">
             {demos.map((demo) => (
-              <button key={demo.id} type="button" className="sample" data-testid={`demo-${demo.id}`} disabled={running} onClick={() => void convene(demo.question, demo.id)}>
-                {demo.question}
+              <button
+                key={demo.id}
+                type="button"
+                className="sample-card"
+                data-testid={`demo-${demo.id}`}
+                disabled={running}
+                onClick={() => void convene(demo.question, demo.id)}
+              >
+                <span className="kicker">{KICKER[demo.id] ?? "Sample"}</span>
+                <strong>{demo.question}</strong>
+                <span>{demo.blurb}</span>
               </button>
             ))}
           </div>
         </section>
 
         <section className="council" aria-label="The council">
+          {started ? (
+            <div className="nowbar" role="status">
+              <span className={running ? "pulse-dot" : "pulse-dot still"} aria-hidden="true" />
+              <b>{running ? nowLine : "Brief is in"}</b>
+              {running ? <span className="now-time">{elapsed}s</span> : null}
+            </div>
+          ) : null}
+          {started ? (
+            <ol className="phases" aria-label="Council phases">
+              {PHASES.map((item, index) => {
+                const state = phaseAt > index ? "done" : phaseAt === index && running ? "working" : "idle";
+                return (
+                  <li key={item.id} className={state}>
+                    {item.label}
+                  </li>
+                );
+              })}
+            </ol>
+          ) : null}
           <ol className="seats">
             {COUNCIL.map((agent, index) => {
-              const state = seats[agent.id] === "done" ? "done" : working.has(agent.id) ? "working" : "idle";
+              const spoken = seats[agent.id];
+              const state = spoken === "speaking" || (working.has(agent.id) && spoken !== "done") ? "working" : spoken === "done" ? "done" : "idle";
               return (
                 <li key={agent.id} className={`seat ${state}`} style={{ ["--c" as string]: agent.color }} data-testid={`seat-${agent.id}`}>
                   <span className="seat-no">{index + 1}</span>
-                  <span className="seat-dot" aria-hidden="true">{state === "done" ? "✓" : ""}</span>
+                  <span className="seat-dot" aria-hidden="true">
+                    {state === "done" ? "✓" : ""}
+                  </span>
                   <div>
                     <b>{agent.hindi}</b>
                     <span className="seat-name">{agent.name}</span>
@@ -439,27 +615,28 @@ export function SabhaApp() {
 
         {started ? (
           <div className="result" ref={resultRef}>
-            {running ? <p className="progress-note" role="status">Council in session. {elapsed}s. Live runs usually take 15 to 40 seconds.</p> : null}
             {error ? (
               <div className="alert" role="alert">
                 <div>
                   <b>That did not go through.</b>
                   <p>{error}</p>
                 </div>
-                <button type="button" onClick={() => void convene(lastQuestion.current)}>Try again</button>
+                <button type="button" onClick={() => void convene(lastQuestion.current)}>
+                  Try again
+                </button>
               </div>
             ) : null}
             <div className="grid">
               <section className="thread-col" aria-label="Council transcript">
                 <div className="col-head">
                   <h2>The sabha</h2>
-                  <button type="button" className="link only-mobile" onClick={() => setShowThread((v) => !v)}>
+                  <button type="button" className="link only-mobile" onClick={() => setShowThread((value) => !value)}>
                     {showThread ? "Hide" : "Show"}
                   </button>
                 </div>
                 {showThread ? (
-                  <div className="thread">
-                    {messages.length === 0 && running ? <p className="muted">Mukhiya is reading the question.</p> : null}
+                  <div className="thread" ref={threadRef}>
+                    {messages.length === 0 && running ? <p className="muted">Mukhiya is reading the question. Scouts are already fetching.</p> : null}
                     {messages.map((message) => (
                       <Bubble key={message.messageId} message={message} />
                     ))}
@@ -470,33 +647,71 @@ export function SabhaApp() {
               <aside className="brief" data-testid="brief-panel" aria-live="polite">
                 <div className="col-head">
                   <h2>The brief</h2>
-                  {brief ? <span className="chip">{counts.verified} of {brief.citations.length} quotes verified</span> : null}
+                  {brief ? (
+                    <span className="chip">
+                      {counts.verified} of {brief.citations.length} quotes verified
+                    </span>
+                  ) : null}
                 </div>
                 {!brief ? (
                   <div className="skeleton" aria-hidden={!running}>
-                    <p className="muted">{running ? "Lekhaka writes last, once the quotes are checked." : "No brief for this run."}</p>
+                    <p className="muted">{running ? "Lekhaka writes last, after Pramanika rules on Sangshayi." : "No brief for this run."}</p>
                     {running ? (
                       <>
-                        <i /><i /><i className="short" />
+                        <i />
+                        <i />
+                        <i className="short" />
                       </>
                     ) : null}
                   </div>
                 ) : (
                   <>
                     <h3 className="q">{brief.question}</h3>
+                    {stance ? (
+                      <div className={cautious ? "stance warn" : "stance"} data-testid="stance">
+                        <span className="kicker">Decision</span>
+                        <p>
+                          <RichText text={stance} />
+                        </p>
+                      </div>
+                    ) : null}
                     <Meter value={brief.confidence} />
-                    <p className="answer">{brief.answer}</p>
-                    <div className="tallies">
-                      <span className="badge verified">✓ {counts.verified} verified</span>
-                      <span className="badge partial">~ {counts.partial} partial</span>
-                      <span className="badge rejected">× {counts.rejected} rejected</span>
-                    </div>
+                    {extra ? (
+                      <p className="answer">
+                        <RichText text={extra} />
+                      </p>
+                    ) : null}
+                    <h4>Findings</h4>
+                    {findings.length ? (
+                      <ul className="findings">
+                        {findings.map((finding) => (
+                          <FindingCard key={finding.id} finding={finding} />
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="muted">No finding survived the quote check.</p>
+                    )}
+                    <h4>Where they disagreed</h4>
+                    {disagreements.length ? (
+                      <ul className="clashes">
+                        {disagreements.map((item, index) => (
+                          <Clash key={`${item.claimId}-${index}`} item={item} />
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="muted">No flag was raised on this packet.</p>
+                    )}
                     <h4>Still open</h4>
                     <ul className="open">
                       {brief.openQuestions.map((item) => (
                         <li key={item}>{item}</li>
                       ))}
                     </ul>
+                    <div className="tallies">
+                      <span className="badge verified">✓ {counts.verified} verified</span>
+                      <span className="badge partial">~ {counts.partial} partial</span>
+                      <span className="badge rejected">× {counts.rejected} rejected</span>
+                    </div>
                     <h4>Quote check</h4>
                     {brief.citations.length ? (
                       <ul className="quotes">
@@ -505,7 +720,7 @@ export function SabhaApp() {
                         ))}
                       </ul>
                     ) : (
-                      <p className="muted">No sources came back for this wording. Try a more specific question.</p>
+                      <p className="muted">No sources came back for this wording. Try a sample question.</p>
                     )}
                     <div className="export">
                       <button type="button" data-testid="export-md" onClick={() => void download("md")} disabled={Boolean(exporting)}>
@@ -515,7 +730,11 @@ export function SabhaApp() {
                         {exporting === "pdf" ? "Preparing" : "Download PDF"}
                       </button>
                     </div>
-                    {exportError ? <p className="inline-error" role="alert">{exportError}</p> : null}
+                    {exportError ? (
+                      <p className="inline-error" role="alert">
+                        {exportError}
+                      </p>
+                    ) : null}
                     {usedNotes.map((note) => (
                       <p key={`${note.sponsor}-${note.detail}`} className="fine">
                         {note.sponsor}: {note.detail}
@@ -530,30 +749,32 @@ export function SabhaApp() {
           <section className="how" aria-label="How it works">
             <div>
               <b>1. Split</b>
-              <p>Mukhiya turns your question into lines of inquiry.</p>
+              <p>Mukhiya turns the question into lines a decision would need.</p>
             </div>
             <div>
               <b>2. Fetch</b>
-              <p>Khabari and Pathaka pull web pages and papers. Real URLs only.</p>
+              <p>Khabari and Pathaka pull pages and papers. Real URLs only.</p>
             </div>
             <div>
-              <b>3. Doubt</b>
-              <p>Sangshayi challenges anything that does not answer the question.</p>
+              <b>3. Argue</b>
+              <p>Sangshayi flags weak claims. Pramanika rules on each flag in public.</p>
             </div>
             <div>
               <b>4. Check</b>
-              <p>Pramanika matches each quote to the fetched text. Code, not a model.</p>
+              <p>A quote survives only when the code finds it in the fetched page.</p>
             </div>
             <div>
-              <b>5. Write</b>
-              <p>Lekhaka writes the brief with a confidence score you can audit.</p>
+              <b>5. Decide</b>
+              <p>Lekhaka writes the decision, the findings, and what is still open.</p>
             </div>
           </section>
         )}
       </main>
       <footer className="foot">
-        <span>ShodhSabha. Research you can check, not just read.</span>
-        <a href="https://github.com/amantebriwal4321/shodhsabha" target="_blank" rel="noreferrer">Source on GitHub</a>
+        <span>ShodhSabha. A brief you can decide from.</span>
+        <a href="https://github.com/amantebriwal4321/shodhsabha" target="_blank" rel="noreferrer">
+          Source on GitHub
+        </a>
       </footer>
     </div>
   );

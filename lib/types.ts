@@ -54,6 +54,28 @@ export type Citation = {
   status: ClaimStatus;
 };
 
+export type EvidenceStrength = "strong" | "moderate" | "weak";
+
+export type Finding = {
+  id: string;
+  text: string;
+  strength: EvidenceStrength;
+  status: ClaimStatus;
+  title: string;
+  url: string;
+  kind: SourceKind;
+  why: string;
+};
+
+export type Ruling = "upheld" | "overruled" | "noted";
+
+export type Disagreement = {
+  claimId: string;
+  skeptic: string;
+  ruling: Ruling;
+  checker: string;
+};
+
 export type Brief = {
   question: string;
   mode: "demo" | "keyless" | "live";
@@ -63,6 +85,9 @@ export type Brief = {
   confidence: number;
   openQuestions: string[];
   citations: Citation[];
+  stance?: string;
+  findings?: Finding[];
+  disagreements?: Disagreement[];
   capturedAt?: string;
 };
 
@@ -79,6 +104,7 @@ export type SabhaEvent =
       provider: string;
       label: string;
       question: string;
+      cached?: boolean;
     }
   | {
       type: "status";

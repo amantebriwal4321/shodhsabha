@@ -15,19 +15,19 @@ export const DEMOS: DemoMeta[] = [
     id: "hallucination",
     question: "What does the latest evidence say about LLM hallucination fixes?",
     file: "hallucination.json",
-    blurb: "Papers, then a skeptic",
+    blurb: "Papers against an encyclopedia page",
   },
   {
     id: "cloud-kitchen",
     question: "Is it worth opening a cloud kitchen in Koramangala?",
     file: "cloud-kitchen.json",
-    blurb: "A local bet, thin evidence",
+    blurb: "Refuses a yes when the money is missing",
   },
   {
     id: "microplastics",
     question: "What are the health effects of microplastics?",
     file: "microplastics.json",
-    blurb: "Papers, open questions",
+    blurb: "What the reviews support, and the gap",
   },
 ];
 

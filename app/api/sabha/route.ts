@@ -1,5 +1,8 @@
+import { writeCache } from "@/lib/cache";
 import { runSabha } from "@/lib/council";
+import { cleanQuestion, clientIp, guard } from "@/lib/guard";
 import { encodeSSE } from "@/lib/sse";
+import type { Brief, SabhaEvent } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,35 +14,61 @@ export async function POST(request: Request) {
     demoId?: unknown;
     forceDemo?: unknown;
   } | null;
-  const question = typeof body?.question === "string" ? body.question.trim() : "";
-  if (!question || question.length > 500) {
-    return Response.json({ error: "Ask a question, up to 500 characters." }, { status: 400 });
+  const question = cleanQuestion(body?.question);
+  if (!question) {
+    return Response.json({ error: "Ask a question, from 3 to 500 characters." }, { status: 400 });
   }
-  const demoId = typeof body?.demoId === "string" ? body.demoId : undefined;
+  const demoId = typeof body?.demoId === "string" && /^[a-z0-9-]{1,40}$/.test(body.demoId) ? body.demoId : undefined;
   const forceDemo = body?.forceDemo === true;
+  const gate = guard.takeSlot(clientIp(request));
+  if (!gate.ok) {
+    const message =
+      gate.reason === "busy"
+        ? "The council is already in session. Wait a few seconds and try again."
+        : "Too many questions from this network. Wait a minute and try again.";
+    return Response.json({ error: message }, { status: 429 });
+  }
+
   const encoder = new TextEncoder();
+  const events: SabhaEvent[] = [];
+  let brief: Brief | null = null;
 
   const stream = new ReadableStream({
     async start(controller) {
+      const beat = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode(`: ping\n\n`));
+        } catch {
+          /* the client already left */
+        }
+      }, 4000);
       const send = (event: string, data: unknown) => {
         controller.enqueue(encoder.encode(encodeSSE(event, data)));
       };
       try {
-        await runSabha({
+        brief = await runSabha({
           question,
           demoId,
           forceDemo,
           send: async (event) => {
+            events.push(event);
+            if (event.type === "brief") brief = event.brief;
             send(event.type, event);
           },
         });
+        if (brief) writeCache(question, brief, events);
         send("done", { ok: true });
       } catch (error) {
         const message = error instanceof Error ? error.message : "The sabha failed.";
         send("error", { message });
       } finally {
+        clearInterval(beat);
+        gate.release();
         controller.close();
       }
+    },
+    cancel() {
+      gate.release();
     },
   });
 
@@ -48,6 +77,7 @@ export async function POST(request: Request) {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
     },
   });
 }
