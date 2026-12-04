@@ -30,26 +30,71 @@ export function detectBrain(): Brain {
   return "none";
 }
 
+function configuredBrains(): Brain[] {
+  const order: Brain[] = [];
+  if (process.env.LYZR_API_KEY && lyzrAgentId("planner")) order.push("lyzr");
+  if (process.env.OPENAI_API_KEY) order.push("openai");
+  if (process.env.GROQ_API_KEY) order.push("groq");
+  if (process.env.GEMINI_API_KEY) order.push("gemini");
+  return order;
+}
+
 export async function complete(input: {
   role: AgentId;
   system: string;
   user: string;
   sessionId: string;
-}): Promise<string> {
-  const brain = detectBrain();
-  if (brain === "none") throw new Error("No model provider is configured.");
-  if (brain === "lyzr") return lyzrChat(input);
-  if (brain === "openai") return openaiChat(input.system, input.user, process.env.OPENAI_API_KEY!, "https://api.openai.com/v1/chat/completions", process.env.OPENAI_MODEL || "gpt-4o-mini");
-  if (brain === "groq") return groqChat(input.system, input.user);
-  return geminiChat(input.system, input.user);
+  timeoutMs?: number;
+}): Promise<{ text: string; brain: Brain }> {
+  const order = configuredBrains();
+  if (order.length === 0) throw new Error("No model provider is configured.");
+  const deadline = Date.now() + (input.timeoutMs ?? 11000);
+  let last: unknown;
+  for (const brain of order) {
+    const left = deadline - Date.now();
+    if (left < 2500) break;
+    try {
+      const text = await callBrain(brain, input, Math.min(left, 11000));
+      return { text, brain };
+    } catch (error) {
+      last = error;
+      const message = error instanceof Error ? error.message : "model failed";
+      console.warn(`[llm] ${brain} failed for ${input.role}: ${message.slice(0, 180)}`);
+    }
+  }
+  throw last instanceof Error ? last : new Error("Every model provider failed.");
 }
 
-async function lyzrChat(input: {
-  role: AgentId;
-  system: string;
-  user: string;
-  sessionId: string;
-}): Promise<string> {
+async function callBrain(
+  brain: Brain,
+  input: { role: AgentId; system: string; user: string; sessionId: string },
+  timeoutMs: number,
+): Promise<string> {
+  if (brain === "lyzr") return lyzrChat(input, timeoutMs);
+  if (brain === "openai") {
+    return openaiChat(
+      input.system,
+      input.user,
+      process.env.OPENAI_API_KEY!,
+      "https://api.openai.com/v1/chat/completions",
+      process.env.OPENAI_MODEL || "gpt-4o-mini",
+      timeoutMs,
+    );
+  }
+  if (brain === "groq") return groqChat(input.system, input.user, timeoutMs);
+  if (brain === "gemini") return geminiChat(input.system, input.user, timeoutMs);
+  throw new Error("No model provider is configured.");
+}
+
+async function lyzrChat(
+  input: {
+    role: AgentId;
+    system: string;
+    user: string;
+    sessionId: string;
+  },
+  timeoutMs: number,
+): Promise<string> {
   const agentId = lyzrAgentId(input.role);
   if (!agentId || !process.env.LYZR_API_KEY) throw new Error("Lyzr agent id is missing.");
   const message = `${input.system}\n\n${input.user}`;
@@ -65,7 +110,7 @@ async function lyzrChat(input: {
       session_id: `${agentId}-${input.sessionId}`.slice(0, 120),
       message,
     }),
-    signal: AbortSignal.timeout(16000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const payload = (await response.json().catch(() => ({}))) as { response?: string; message?: string };
   if (!response.ok) {
@@ -82,6 +127,7 @@ async function openaiChat(
   apiKey: string,
   url: string,
   model: string,
+  timeoutMs = 11000,
 ): Promise<string> {
   const response = await fetch(url, {
     method: "POST",
@@ -97,7 +143,7 @@ async function openaiChat(
         { role: "user", content: user },
       ],
     }),
-    signal: AbortSignal.timeout(16000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const payload = (await response.json().catch(() => ({}))) as {
     choices?: { message?: { content?: string } }[];
@@ -115,14 +161,14 @@ async function openaiChat(
 // then known live ones. A dead model id falls through; other errors do not.
 const GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 
-async function groqChat(system: string, user: string): Promise<string> {
+async function groqChat(system: string, user: string, timeoutMs: number): Promise<string> {
   const models = [process.env.GROQ_MODEL, ...GROQ_MODELS].filter(
     (model, index, all): model is string => Boolean(model) && all.indexOf(model) === index,
   );
   let last: unknown;
   for (const model of models) {
     try {
-      return await openaiChat(system, user, process.env.GROQ_API_KEY!, "https://api.groq.com/openai/v1/chat/completions", model);
+      return await openaiChat(system, user, process.env.GROQ_API_KEY!, "https://api.groq.com/openai/v1/chat/completions", model, timeoutMs);
     } catch (error) {
       last = error;
       const message = error instanceof Error ? error.message : "";
@@ -132,7 +178,7 @@ async function groqChat(system: string, user: string): Promise<string> {
   throw last instanceof Error ? last : new Error("Groq call failed.");
 }
 
-async function geminiChat(system: string, user: string): Promise<string> {
+async function geminiChat(system: string, user: string, timeoutMs: number): Promise<string> {
   const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
   const url =
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent` +
@@ -144,7 +190,7 @@ async function geminiChat(system: string, user: string): Promise<string> {
       contents: [{ role: "user", parts: [{ text: `${system}\n\n${user}` }] }],
       generationConfig: { temperature: 0.2 },
     }),
-    signal: AbortSignal.timeout(16000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const payload = (await response.json().catch(() => ({}))) as {
     candidates?: { content?: { parts?: { text?: string }[] } }[];

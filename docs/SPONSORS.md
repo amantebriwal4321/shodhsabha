@@ -26,4 +26,4 @@ Checked against public docs on 27 Nov 2026. If a call is not in those docs, it i
 4. Gemini (`generativelanguage.googleapis.com`, model `GEMINI_MODEL`, default `gemini-2.5-flash`).
 5. Otherwise a recorded run for the three known questions, or a keyless gather for anything else.
 
-Sources never go through those providers. arXiv, OpenAlex, Wikipedia, and DuckDuckGo lite are fetched by the scouts.
+If the first configured provider errors or times out, that seat tries the next configured provider before it falls back to code written text. Sources never go through those providers. arXiv, OpenAlex, Wikipedia, and DuckDuckGo lite are fetched by the scouts. A sample question that comes back with no pages replays its recording.

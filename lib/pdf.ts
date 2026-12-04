@@ -47,10 +47,30 @@ export async function briefToPdf(brief: Brief): Promise<Uint8Array> {
   y = 730;
   draw(brief.question, serifBold, 16);
   y -= 6;
-  draw(`Confidence ${brief.confidence} / 100  ·  ${brief.mode}`, serif, 11, rgb(0.4, 0.22, 0.16));
+  draw(`Confidence ${brief.confidence} / 100. ${brief.mode}`, serif, 11, rgb(0.4, 0.22, 0.16));
   y -= 8;
-  draw(brief.answer, serif, 12);
-  y -= 8;
+  draw("Decision", serifBold, 13);
+  draw(brief.stance || brief.answer, serif, 12);
+  y -= 6;
+  if (brief.findings?.length) {
+    draw("Findings", serifBold, 13);
+    for (const finding of brief.findings) {
+      draw(`${finding.strength}. ${finding.text}`, serif, 11);
+      draw(finding.url, serif, 9, rgb(0.15, 0.25, 0.45));
+    }
+    y -= 6;
+  } else {
+    draw(brief.answer, serif, 12);
+    y -= 6;
+  }
+  if (brief.disagreements?.length) {
+    draw("Where the council disagreed", serifBold, 13);
+    for (const item of brief.disagreements) {
+      const who = item.claimId ? `${item.claimId}, ` : "";
+      draw(`${who}${item.ruling}. ${item.checker}`, serif, 11);
+    }
+    y -= 6;
+  }
   draw("Open questions", serifBold, 13);
   for (const item of brief.openQuestions) draw(`- ${item}`, serif, 11);
   y -= 8;

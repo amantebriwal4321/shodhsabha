@@ -8,12 +8,12 @@ Built for Homingo Hack Days, Agents track. Problem statement: a research agent t
 
 ## What it does
 
-1. You type a question.
-2. Mukhiya (planner) splits it into lines of inquiry.
+1. You type a question, or pick one of the three sample decisions.
+2. Mukhiya (planner) splits it into what an answer would need.
 3. Khabari (web scout) and Pathaka (paper scout) fetch real pages and papers in parallel.
 4. Sangshayi (skeptic) challenges claims that do not answer the question.
-5. Pramanika (fact-checker) is plain code. A quote survives only if it is a substring of the fetched text.
-6. Lekhaka (scribe) writes the brief, using only surviving quotes, with a confidence score, open questions and citations that open.
+5. Pramanika (fact-checker) is plain code. Pramanika rules on each flag in public. A quote survives only if it is a substring of the fetched text.
+6. Lekhaka (scribe) writes a decision: a stance, findings with evidence strength, the disagreements, a confidence score, and open questions.
 
 Export is Markdown or PDF.
 
@@ -32,30 +32,30 @@ Agents talk through typed messages (`task`, `finding`, `challenge`, `verdict`, `
 
 ```mermaid
 flowchart TD
-  user[Question] --> api[POST /api/sabha, SSE stream]
-  api --> planner[Mukhiya, planner]
-  api --> gather[Source gather, parallel]
+  user[Question] --> guard[Validate, rate limit]
+  guard --> cache{Warm cache}
+  cache -->|hit| replay[Replay the council]
+  cache -->|miss| api[POST /api/sabha, SSE]
+  api --> plan[Mukhiya plans]
+  api --> gather[Scouts fetch in parallel]
   gather --> wiki[Wikipedia]
   gather --> ddg[DuckDuckGo]
   gather --> arxiv[arXiv]
   gather --> oa[OpenAlex]
-  gather -. thin results .-> fb[Europe PMC and Crossref]
-  planner --> web[Khabari, web scout]
-  planner --> paper[Pathaka, paper scout]
-  wiki --> web
-  ddg --> web
-  arxiv --> paper
-  oa --> paper
-  fb --> paper
-  web --> skeptic[Sangshayi, skeptic]
-  paper --> skeptic
-  skeptic --> checker[Pramanika, quote check in code]
-  checker --> scribe[Lekhaka, scribe]
-  scribe --> brief[Brief, score, citations]
+  gather -. thin packet .-> fb[Europe PMC and Crossref]
+  wiki --> skeptic[Sangshayi challenges claims]
+  arxiv --> skeptic
+  skeptic --> checker[Pramanika rules in code]
+  checker --> reply[Sangshayi accepts or yields]
+  reply --> scribe[Lekhaka writes the decision]
+  llm[Groq, then Gemini if Groq fails] --> skeptic
+  llm --> scribe
+  scribe --> brief[Stance, findings, disagreements, score]
+  brief --> store[Cache for 30 minutes]
   brief --> export[Markdown and PDF]
 ```
 
-Stack: Next.js 15, React 19, a Groq model for the reasoning seats, pdf-lib for the PDF. The browser reads a server sent event stream, so each agent's message and status shows up as it happens.
+Stack: Next.js 15, React 19, Groq for the skeptic and the scribe, Gemini if Groq fails, pdf-lib for the PDF. The browser reads a server sent event stream, with a heartbeat, so each agent's message shows up as it happens. A repeated question replays from memory in a couple of seconds. The quote check never goes through a model.
 
 ## Safety
 
@@ -64,9 +64,10 @@ The brief is built so a model cannot talk its way past the sources.
 - **Code verified quotes.** Every excerpt is checked as a substring of the fetched text. Rejected quotes are shown with a red badge and kept out of the answer.
 - **No invented numbers.** Numbers in model prose must appear in the fetched packet or the figure is dropped and the score is cut.
 - **Source limits.** At most 4 web and 4 paper sources per run, excerpts capped near 400 characters, question capped at 500 characters.
-- **Timeouts.** Each source call times out in 9 to 20 seconds with one retry. Each model call times out in 16 seconds. The whole run has a time budget under the 60 second function limit.
-- **Fallbacks.** If a model call fails or the budget runs out, the seat falls back to code written text. If arXiv and OpenAlex are thin, Europe PMC and Crossref are tried. If nothing relevant is found, the brief says so and the confidence stays near the floor instead of guessing.
-- **Model failover.** The Groq model id is configurable, with a list of known live models as backup, so a retired model does not break the app.
+- **Timeouts.** Each source call times out in about 8 seconds, with one short retry. Each model call times out in about 11 seconds. The run keeps a budget under the 60 second function limit. If the clock runs out, the scribe still ships the extractive decision.
+- **Fallbacks.** If a model call fails, that seat uses code written text. If the preferred model errors, the next configured provider answers that seat (Groq, then Gemini). If arXiv and OpenAlex are thin, Europe PMC and Crossref are tried. If a sample question comes back with no pages, the recorded run plays instead of a blank brief.
+- **Cache and limits.** A finished brief is kept in memory for 30 minutes, so the same question on that instance comes back fast. Each network can ask 12 times a minute, and 4 councils can run at once.
+- **Model failover.** The Groq model id is configurable, with a list of known live models as backup, so a retired model does not break the app. A Groq failure falls through to Gemini when that key is set.
 - **No hidden side effects.** The agent only reads public pages. It sends no email, posts nothing and spends nothing.
 
 ## How quality is measured
@@ -106,9 +107,11 @@ Sponsor adapters from an earlier hackathon (BAND mirror, Finch runtime, Agent37,
 
 ## Layout
 
-- `lib/council.ts` runs recorded, keyless and live sessions.
+- `lib/council.ts` runs recorded, keyless and live sessions, including the challenge and the ruling.
+- `lib/decision.ts` builds the stance, findings, evidence strength and disagreements.
 - `lib/sources.ts` fetches and ranks sources, with fallbacks.
 - `lib/verify.ts` is the fact checker and the confidence score.
-- `lib/llm.ts` has the model adapters.
+- `lib/llm.ts` has the model adapters and provider failover.
+- `lib/cache.ts` and `lib/guard.ts` keep repeats fast and cap traffic.
 - `components/SabhaApp.tsx` is the UI.
 - `data/demos` holds three recorded runs.

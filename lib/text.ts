@@ -62,6 +62,11 @@ export function collapse(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
 
+/** Model prose sometimes arrives with dash characters. UI copy stays plain. */
+export function plain(value: string): string {
+  return collapse(value.replace(/[\u2014\u2013\u2015]/g, ", "));
+}
+
 export function normalize(value: string): string {
   return collapse(value).toLowerCase();
 }

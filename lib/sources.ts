@@ -5,7 +5,7 @@ const UA = "ShodhSabha/0.1 (research council demo; +https://github.com)";
 
 type GatherNotes = { notes: string[] };
 
-async function fetchText(url: string, timeoutMs = 14000): Promise<string> {
+async function fetchText(url: string, timeoutMs = 8000): Promise<string> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -24,7 +24,7 @@ async function fetchText(url: string, timeoutMs = 14000): Promise<string> {
     } catch (error) {
       lastError = error;
     }
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await new Promise((resolve) => setTimeout(resolve, 350));
   }
   throw lastError instanceof Error ? lastError : new Error("request failed");
 }
@@ -83,10 +83,10 @@ export async function searchArxiv(question: string): Promise<SourceDoc[]> {
   const url =
     `https://export.arxiv.org/api/query?search_query=${query}` +
     `&start=0&max_results=3&sortBy=relevance`;
-  let xml = await fetchText(url, 20000);
+  let xml = await fetchText(url, 10000);
   if (/rate exceeded/i.test(xml)) {
-    await new Promise((resolve) => setTimeout(resolve, 4000));
-    xml = await fetchText(url, 20000);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    xml = await fetchText(url, 10000);
   }
   if (/rate exceeded/i.test(xml)) throw new Error("arXiv rate limit");
   return parseArxiv(xml, question);
@@ -154,7 +154,7 @@ export function wikiQueries(question: string): string[] {
     if (context.length) queries.push(`${acronym} ${context.slice(0, 4).join(" ")}`);
   }
   if (names.length) queries.push(names.join(" "));
-  return [...new Set(queries.map((query) => collapse(query)).filter((query) => query.length > 2))].slice(0, 6);
+  return [...new Set(queries.map((query) => collapse(query)).filter((query) => query.length > 2))].slice(0, 4);
 }
 
 function wikiRank(question: string, title: string, text: string): number {
@@ -190,7 +190,7 @@ export async function searchWikipedia(question: string): Promise<SourceDoc[]> {
   for (const list of found) for (const title of list) if (!titles.includes(title)) titles.push(title);
   if (titles.length === 0) throw new Error("Wikipedia search returned nothing");
   const pages = await Promise.all(
-    titles.slice(0, 7).map(async (title) => {
+    titles.slice(0, 4).map(async (title) => {
       try {
         const url =
           "https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exchars=6000&redirects=1&format=json&titles=" +
@@ -328,7 +328,7 @@ export function parseDuckDuckGo(html: string): SourceDoc[] {
 export async function searchWeb(question: string): Promise<SourceDoc[]> {
   const query = encodeURIComponent(searchTerms(question) || question);
   const url = `https://lite.duckduckgo.com/lite/?q=${query}`;
-  const html = await fetchText(url, 12000);
+  const html = await fetchText(url, 8000);
   const docs = parseDuckDuckGo(html);
   if (docs.length > 0) return docs;
   const retry = await fetch(url, {
@@ -336,7 +336,7 @@ export async function searchWeb(question: string): Promise<SourceDoc[]> {
       "User-Agent": "Mozilla/5.0 (compatible; ShodhSabha/0.1)",
       Accept: "text/html",
     },
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(8000),
     cache: "no-store",
   });
   if (!retry.ok) return [];

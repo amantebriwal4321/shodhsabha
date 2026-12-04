@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
-import "@fontsource/fraunces/600.css";
-import "@fontsource/fraunces/600-italic.css";
-import "@fontsource/outfit/400.css";
-import "@fontsource/outfit/500.css";
-import "@fontsource/outfit/600.css";
+import "@fontsource/newsreader/500.css";
+import "@fontsource/newsreader/600.css";
+import "@fontsource/newsreader/500-italic.css";
+import "@fontsource/newsreader/600-italic.css";
+import "@fontsource/ibm-plex-sans/400.css";
+import "@fontsource/ibm-plex-sans/500.css";
+import "@fontsource/ibm-plex-sans/600.css";
+import "@fontsource/ibm-plex-sans/700.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/noto-sans-devanagari/500.css";
 import "./globals.css";
 
