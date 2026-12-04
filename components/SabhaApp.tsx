@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { COUNCIL, agentById } from "@/lib/agents";
 import type { A2AMessage, AgentId, Brief, Citation, Disagreement, Finding, SponsorNote } from "@/lib/types";
 
@@ -165,40 +166,136 @@ function friendly(message: string): string {
   return "The council hit a snag and could not finish. Try again, or pick one of the samples.";
 }
 
-function RichText({ text }: { text: string }) {
+function useCount(target: number) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) {
+      setShown(target);
+      return;
+    }
+    const start = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / 700);
+      setShown(Math.round(target * (1 - Math.pow(1 - t, 3))));
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [target]);
+  return shown;
+}
+
+function HoverCite({ finding, label }: { finding: Finding; label: string }) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const closeTimer = useRef(0);
+  const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
+  const open = () => {
+    window.clearTimeout(closeTimer.current);
+    const rect = anchor.current?.getBoundingClientRect();
+    if (!rect) return;
+    setPlace({ top: rect.bottom - 4, left: Math.min(rect.left, window.innerWidth - 336) });
+  };
+  const close = () => {
+    closeTimer.current = window.setTimeout(() => setPlace(null), 160);
+  };
+  return (
+    <span className="cite-wrap" onMouseEnter={open} onMouseLeave={close} onFocus={open} onBlur={() => setPlace(null)}>
+      <button
+        type="button"
+        ref={anchor}
+        className="cite-btn"
+        data-testid="cite-chip"
+        onClick={() => document.getElementById(`claim-${finding.id}`)?.scrollIntoView({ block: "nearest" })}
+      >
+        {label}
+      </button>
+      {place ? createPortal(
+        <span className="hover-card" style={{ top: place.top, left: Math.max(12, place.left) }} role="tooltip" onMouseEnter={open} onMouseLeave={close}>
+          <span className={`badge ${finding.strength}`}>{STRENGTH_LABEL[finding.strength]}</span>
+          <strong>{finding.title}</strong>
+          <q>{finding.text}</q>
+          <a className="url" href={finding.url} target="_blank" rel="noreferrer">
+            {finding.url}
+          </a>
+        </span>,
+        document.body,
+      ) : null}
+    </span>
+  );
+}
+
+function RichText({ text, findings }: { text: string; findings: Finding[] }) {
   const parts = text.split(/(\(c\d+\))/g);
   return (
     <>
       {parts.map((part, index) => {
         const match = part.match(/^\((c\d+)\)$/);
         if (!match) return <span key={index}>{part}</span>;
-        return (
-          <a key={index} className="cite-ref" href={`#claim-${match[1]}`}>
-            {match[1]}
-          </a>
-        );
+        const finding = findings.find((item) => item.id === match[1]);
+        if (!finding) {
+          return (
+            <a key={index} className="cite-ref" href={`#claim-${match[1]}`}>
+              {match[1]}
+            </a>
+          );
+        }
+        return <HoverCite key={index} finding={finding} label={match[1]} />;
       })}
     </>
   );
 }
 
-function Meter({ value }: { value: number }) {
+function Meter({ value, reason }: { value: number; reason: string }) {
+  const shown = useCount(value);
   const band = value >= 75 ? "Well supported" : value >= 45 ? "Partly supported" : "Thin evidence";
   const tone = value >= 75 ? "good" : value >= 45 ? "mid" : "low";
+  const radius = 42;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - Math.max(0, Math.min(100, value)) / 100);
   return (
-    <div className={`meter ${tone}`} role="img" aria-label={`Confidence ${value} out of 100, ${band}`}>
-      <div className="meter-top">
-        <strong data-testid="confidence">{value}</strong>
-        <span className="meter-of">/ 100</span>
-        <span className="meter-band">{band}</span>
+    <div className={`ring-meter ${tone}`} role="img" aria-label={`Confidence ${value} out of 100, ${band}`}>
+      <div className="ring-wrap">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle className="ring-track" cx="50" cy="50" r={radius} />
+          <circle className="ring-value" cx="50" cy="50" r={radius} strokeDasharray={circumference} strokeDashoffset={offset} />
+        </svg>
+        <div className="ring-num">
+          <strong data-testid="confidence">{shown}</strong>
+          <span>/ 100</span>
+        </div>
       </div>
-      <div className="meter-track">
-        <i style={{ width: `${Math.max(3, value)}%` }} />
-        <b style={{ left: "45%" }} />
-        <b style={{ left: "75%" }} />
+      <div className="ring-copy">
+        <b>{band}</b>
+        <p>{reason}</p>
       </div>
-      <p className="meter-note">Share of quotes that matched the fetched text. Not a promise the decision is right.</p>
     </div>
+  );
+}
+
+const BEAMS = [
+  { from: 0, to: 1, step: 1, arch: false },
+  { from: 0, to: 2, step: 1, arch: true },
+  { from: 1, to: 3, step: 2, arch: true },
+  { from: 2, to: 3, step: 2, arch: false },
+  { from: 3, to: 4, step: 3, arch: false },
+  { from: 4, to: 5, step: 4, arch: false },
+];
+
+function BeamLayer({ phaseAt, running }: { phaseAt: number; running: boolean }) {
+  const doneRun = !running && phaseAt >= PHASES.length;
+  return (
+    <svg className="beams" viewBox="0 0 600 46" preserveAspectRatio="none" aria-hidden="true">
+      {BEAMS.map((link) => {
+        const x1 = 50 + link.from * 100;
+        const x2 = 50 + link.to * 100;
+        const mid = (x1 + x2) / 2;
+        const d = link.arch ? `M ${x1} 36 Q ${mid} 6 ${x2} 36` : `M ${x1} 36 H ${x2}`;
+        const state = doneRun || phaseAt > link.step ? "done" : phaseAt === link.step && running ? "live" : "idle";
+        return <path key={`${link.from}-${link.to}`} d={d} className={`beam ${state}`} />;
+      })}
+    </svg>
   );
 }
 
@@ -208,7 +305,7 @@ function FindingCard({ finding }: { finding: Finding }) {
       <div className="quote-head">
         <span className={`badge ${finding.strength}`}>{STRENGTH_LABEL[finding.strength]}</span>
         <span className="chip">{SOURCE_LABEL[finding.kind] ?? "Web"}</span>
-        <span className="chip">{finding.id}</span>
+        <HoverCite finding={finding} label={finding.id} />
       </div>
       <p className="finding-text">{finding.text}</p>
       <a href={finding.url} target="_blank" rel="noreferrer" className="quote-title">
@@ -523,7 +620,7 @@ export function SabhaApp() {
             <>
               <p className="eyebrow">Six agents. One decision. Quotes checked in code.</p>
               <h1>
-                A brief you can <em>decide</em> from.
+                A brief you can <em className="mark-word">decide</em> from.
               </h1>
               <p className="lede">
                 Ask one hard question. The council fetches real pages, argues in public, and writes findings with evidence strength, the flags it upheld, and what is still open.
@@ -550,6 +647,7 @@ export function SabhaApp() {
               autoComplete="off"
               disabled={running}
             />
+            <span className="spring-caret" aria-hidden="true" />
             <button type="submit" data-testid="start-button" disabled={running || !question.trim()}>
               {running ? "Council in session" : "Convene the sabha"}
             </button>
@@ -586,18 +684,26 @@ export function SabhaApp() {
                 const state = phaseAt > index ? "done" : phaseAt === index && running ? "working" : "idle";
                 return (
                   <li key={item.id} className={state}>
+                    <span className="step-no">{state === "done" ? "✓" : index + 1}</span>
                     {item.label}
                   </li>
                 );
               })}
             </ol>
           ) : null}
+          {started ? <BeamLayer phaseAt={phaseAt} running={running} /> : null}
           <ol className="seats">
             {COUNCIL.map((agent, index) => {
               const spoken = seats[agent.id];
               const state = spoken === "speaking" || (working.has(agent.id) && spoken !== "done") ? "working" : spoken === "done" ? "done" : "idle";
+              const task = state === "working" ? DOING[agent.id] : state === "done" ? "Done" : started ? "Waiting" : IDLE[agent.id];
               return (
-                <li key={agent.id} className={`seat ${state}`} style={{ ["--c" as string]: agent.color }} data-testid={`seat-${agent.id}`}>
+                <li key={agent.id} className={`seat ${state}`} style={{ ["--c" as string]: agent.color }} data-testid={`seat-${agent.id}`} tabIndex={0}>
+                  <span className="tip">
+                    <b>{agent.hindi}</b>
+                    <span>{agent.role}</span>
+                    <em>{task}</em>
+                  </span>
                   <span className="seat-no">{index + 1}</span>
                   <span className="seat-dot" aria-hidden="true">
                     {state === "done" ? "✓" : ""}
@@ -605,7 +711,7 @@ export function SabhaApp() {
                   <div>
                     <b>{agent.hindi}</b>
                     <span className="seat-name">{agent.name}</span>
-                    <p>{state === "working" ? DOING[agent.id] : state === "done" ? "Done" : started ? "Waiting" : IDLE[agent.id]}</p>
+                    <p>{task}</p>
                   </div>
                 </li>
               );
@@ -668,17 +774,26 @@ export function SabhaApp() {
                   <>
                     <h3 className="q">{brief.question}</h3>
                     {stance ? (
-                      <div className={cautious ? "stance warn" : "stance"} data-testid="stance">
+                      <div className={cautious ? "stance warn arrive" : "stance arrive"} data-testid="stance">
                         <span className="kicker">Decision</span>
                         <p>
-                          <RichText text={stance} />
+                          <RichText text={stance} findings={findings} />
                         </p>
                       </div>
                     ) : null}
-                    <Meter value={brief.confidence} />
+                    <Meter
+                      value={brief.confidence}
+                      reason={
+                        cautious || brief.confidence < 45
+                          ? "The quotes can match and still miss the decision."
+                          : brief.confidence < 75
+                            ? "Matched quotes, with gaps the council would not close."
+                            : "Strong matches. One packet still cannot make it 100."
+                      }
+                    />
                     {extra ? (
-                      <p className="answer">
-                        <RichText text={extra} />
+                      <p className="answer arrive">
+                        <RichText text={extra} findings={findings} />
                       </p>
                     ) : null}
                     <h4>Findings</h4>
@@ -746,27 +861,30 @@ export function SabhaApp() {
             </div>
           </div>
         ) : (
-          <section className="how" aria-label="How it works">
-            <div>
-              <b>1. Split</b>
-              <p>Mukhiya turns the question into lines a decision would need.</p>
-            </div>
-            <div>
-              <b>2. Fetch</b>
-              <p>Khabari and Pathaka pull pages and papers. Real URLs only.</p>
-            </div>
-            <div>
-              <b>3. Argue</b>
-              <p>Sangshayi flags weak claims. Pramanika rules on each flag in public.</p>
-            </div>
-            <div>
-              <b>4. Check</b>
-              <p>A quote survives only when the code finds it in the fetched page.</p>
-            </div>
-            <div>
-              <b>5. Decide</b>
-              <p>Lekhaka writes the decision, the findings, and what is still open.</p>
-            </div>
+          <section className="timeline" aria-label="How it works">
+            <h2>How the chamber works</h2>
+            <ol>
+              <li>
+                <b>Split</b>
+                <p>Mukhiya turns the question into the lines a decision would need.</p>
+              </li>
+              <li>
+                <b>Fetch</b>
+                <p>Khabari and Pathaka pull pages and papers. Real URLs only.</p>
+              </li>
+              <li>
+                <b>Argue</b>
+                <p>Sangshayi flags weak claims. Pramanika rules on each flag in public.</p>
+              </li>
+              <li>
+                <b>Check</b>
+                <p>A quote survives only when the code finds it in the fetched page.</p>
+              </li>
+              <li>
+                <b>Decide</b>
+                <p>Lekhaka writes the decision, the findings, and what is still open.</p>
+              </li>
+            </ol>
           </section>
         )}
       </main>
