@@ -74,7 +74,7 @@ body {
   background-color: var(--stage);
   background-image: radial-gradient(var(--dot) 1px, transparent 1px);
   background-size: 22px 22px;
-  font-family: var(--font-sans), "IBM Plex Sans", "Segoe UI", sans-serif;
+  font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
   font-weight: 400;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
@@ -93,8 +93,8 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
   padding: 16px 24px; max-width: 1240px; width: 100%; margin: 0 auto;
 }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; }
-.wordmark { font-family: var(--font-serif), Georgia, serif; font-weight: 600; font-size: 1.4rem; letter-spacing: -0.01em; }
-.deva { font-family: var(--font-deva), sans-serif; color: var(--gold); font-size: 0.95rem; border-left: 1px solid var(--line); padding-left: 12px; }
+.wordmark { font-family: Newsreader, Georgia, serif; font-weight: 600; font-size: 1.4rem; letter-spacing: -0.01em; }
+.deva { font-family: "Noto Sans Devanagari", sans-serif; color: var(--gold); font-size: 0.95rem; border-left: 1px solid var(--line); padding-left: 12px; }
 .top-right { display: flex; align-items: center; gap: 10px; }
 .pill {
   font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; padding: 4px 12px;
@@ -115,7 +115,7 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
   text-transform: uppercase; margin: 0 0 16px;
 }
 .hero h1 {
-  font-family: var(--font-serif), Georgia, serif; font-weight: 500;
+  font-family: Newsreader, Georgia, serif; font-weight: 500;
   font-size: clamp(2.6rem, 6vw, 4.6rem); line-height: 1.15; margin: 0 auto 18px; max-width: 14ch;
   letter-spacing: -0.02em;
 }
@@ -123,7 +123,7 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
   position: relative; z-index: 0; font-style: italic; color: #1a1714; padding: 0 0.16em;
 }
 .mark-word::before {
-  content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: 0.22em; bottom: 0.02em;
+  content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: 0.02em; bottom: -0.04em;
   background: #e8c47c; transform: scaleX(0); transform-origin: left center;
   animation: marker 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards;
 }
@@ -160,7 +160,7 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
   cursor: pointer; min-height: 118px; transition: border-color 0.2s, transform 0.2s;
 }
 .sample-card .kicker { color: var(--gold); font-size: 0.7rem; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; }
-.sample-card strong { font-family: var(--font-serif), Georgia, serif; font-weight: 600; font-size: 1.05rem; line-height: 1.25; }
+.sample-card strong { font-family: Newsreader, Georgia, serif; font-weight: 600; font-size: 1.05rem; line-height: 1.25; }
 .sample-card span:last-child { color: var(--muted); font-size: 0.86rem; }
 .sample-card:hover:not(:disabled) { border-color: var(--saffron); transform: translateY(-3px); }
 .sample-card:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
@@ -174,8 +174,8 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
   display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 12px 16px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 14px; font-size: 1.12rem;
 }
-.nowbar b { font-family: var(--font-serif), Georgia, serif; font-weight: 600; }
-.now-time { margin-left: auto; color: var(--muted); font-family: var(--font-mono), ui-monospace, monospace; font-size: 0.9rem; }
+.nowbar b { font-family: Newsreader, Georgia, serif; font-weight: 600; }
+.now-time { margin-left: auto; color: var(--muted); font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.9rem; }
 .pulse-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--saffron); animation: pulse 1.2s ease-in-out infinite; }
 .pulse-dot.still { animation: none; background: var(--teal); }
 @keyframes pulse { 50% { box-shadow: 0 0 0 6px transparent; } }
@@ -188,7 +188,7 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
 }
 .step-no {
   width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line);
-  display: grid; place-items: center; font-family: var(--font-mono), ui-monospace, monospace; font-size: 0.65rem;
+  display: grid; place-items: center; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.65rem;
 }
 .phases li.working { color: var(--gold); border-bottom-color: var(--saffron); }
 .phases li.working .step-no { background: var(--saffron); color: var(--saffron-ink); border-color: var(--saffron); }
@@ -210,11 +210,11 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
   background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px;
   min-height: 108px;
 }
-.seat b { font-family: var(--font-serif), Georgia, serif; font-weight: 600; font-size: 1.08rem; display: block; color: var(--c); line-height: 1.2; }
+.seat b { font-family: Newsreader, Georgia, serif; font-weight: 600; font-size: 1.08rem; display: block; color: var(--c); line-height: 1.2; }
 :root[data-theme="light"] .seat b { color: color-mix(in srgb, var(--c) 55%, var(--stage-text)); }
 .seat-name { font-size: 0.68rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
 .seat p { margin: 6px 0 0; font-size: 0.8rem; color: var(--muted); line-height: 1.35; }
-.seat-no { position: absolute; top: 8px; right: 10px; font-size: 0.7rem; color: var(--muted); font-family: var(--font-mono), monospace; }
+.seat-no { position: absolute; top: 8px; right: 10px; font-size: 0.7rem; color: var(--muted); font-family: "IBM Plex Mono", ui-monospace, monospace; }
 .seat-dot {
   flex: 0 0 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); margin-top: 3px;
   display: grid; place-items: center; font-size: 0.65rem; color: var(--saffron-ink);
@@ -238,25 +238,25 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
   transition: opacity 0.16s ease, transform 0.16s ease;
 }
-.tip b { font-family: var(--font-serif), Georgia, serif; color: var(--paper-ink); font-size: 0.95rem; }
+.tip b { font-family: Newsreader, Georgia, serif; color: var(--paper-ink); font-size: 0.95rem; }
 .tip span, .tip em { display: block; font-style: normal; color: var(--paper-muted); font-size: 0.75rem; font-weight: 500; }
 .seat:hover .tip, .seat:focus-visible .tip { opacity: 1; transform: translate(-50%, 0); }
 
 .timeline { margin-top: 42px; max-width: 720px; }
-.timeline h2 { font-family: var(--font-serif), Georgia, serif; font-weight: 500; font-size: 1.8rem; margin: 0 0 18px; }
+.timeline h2 { font-family: Newsreader, Georgia, serif; font-weight: 500; font-size: 1.8rem; margin: 0 0 18px; }
 .timeline ol { list-style: none; margin: 0; padding: 0 0 0 22px; border-left: 1px solid var(--line); }
 .timeline li { position: relative; padding: 0 0 22px 18px; }
 .timeline li::before {
   content: ""; position: absolute; left: -27px; top: 6px; width: 9px; height: 9px; border-radius: 50%;
   background: var(--stage); border: 2px solid var(--saffron);
 }
-.timeline b { font-family: var(--font-serif), Georgia, serif; color: var(--gold); font-size: 1.15rem; }
+.timeline b { font-family: Newsreader, Georgia, serif; color: var(--gold); font-size: 1.15rem; }
 .timeline p { margin: 4px 0 0; color: var(--muted); }
 
 .result { margin-top: 18px; }
 .grid { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.15fr); gap: 18px; align-items: start; }
 .col-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
-.col-head h2 { margin: 0; font-family: var(--font-serif), Georgia, serif; font-weight: 500; font-size: 1.35rem; }
+.col-head h2 { margin: 0; font-family: Newsreader, Georgia, serif; font-weight: 500; font-size: 1.35rem; }
 .chip {
   font-size: 0.72rem; font-weight: 600; color: var(--muted); border: 1px solid var(--line);
   padding: 2px 8px; border-radius: 999px; background: transparent;
@@ -272,7 +272,7 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .mono {
   flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid;
-  font-family: var(--font-serif), Georgia, serif; font-weight: 600; font-size: 0.95rem;
+  font-family: Newsreader, Georgia, serif; font-weight: 600; font-size: 0.95rem;
 }
 .bubble-body { min-width: 0; flex: 1; }
 .bubble header { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font-size: 0.82rem; margin-bottom: 4px; }
@@ -293,7 +293,7 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
 }
 .brief .col-head h2, .brief .q, .brief h4, .brief .kicker { color: var(--paper-ink); }
 .brief h4 { margin: 22px 0 8px; font-size: 0.72rem; letter-spacing: 0.16em; text-transform: uppercase; color: #8a6230; font-weight: 700; }
-.brief .q { font-family: var(--font-serif), Georgia, serif; font-weight: 500; font-size: 1.55rem; line-height: 1.2; margin: 0 0 14px; }
+.brief .q { font-family: Newsreader, Georgia, serif; font-weight: 500; font-size: 1.55rem; line-height: 1.2; margin: 0 0 14px; }
 .brief .chip { color: var(--paper-muted); border-color: var(--paper-line); }
 .brief .muted, .brief .quote-why, .brief .open { color: var(--paper-muted); }
 .arrive { animation: rise 0.4s ease both; }
@@ -301,7 +301,7 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
   border: 1px solid #e0c48a; background: #efe4d2; border-radius: 16px; padding: 16px 18px; margin-bottom: 16px;
 }
 .stance.warn { border-color: #e2b2ae; background: #f6e6e3; }
-.stance p { margin: 8px 0 0; font-family: var(--font-serif), Georgia, serif; font-size: clamp(1.3rem, 2vw, 1.75rem); line-height: 1.25; color: var(--paper-ink); }
+.stance p { margin: 8px 0 0; font-family: Newsreader, Georgia, serif; font-size: clamp(1.3rem, 2vw, 1.75rem); line-height: 1.25; color: var(--paper-ink); }
 .answer { font-size: 1rem; margin: 12px 0; }
 
 .ring-meter { display: grid; grid-template-columns: 112px 1fr; gap: 14px; align-items: center; margin: 4px 0 8px; }
@@ -313,7 +313,7 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
 .ring-meter.good .ring-value { stroke: var(--teal); }
 .ring-num {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  font-family: var(--font-mono), ui-monospace, monospace;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
 }
 .ring-num strong { font-size: 1.85rem; font-weight: 500; line-height: 1; color: var(--paper-ink); }
 .ring-num span { font-size: 0.68rem; color: var(--paper-muted); }
@@ -327,7 +327,7 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
 .cite-ref, .cite-btn {
   display: inline-flex; align-items: center; margin: 0 3px; padding: 0 7px; border-radius: 999px;
   border: 1px solid var(--paper-line); background: #fffdf9; color: #8a6230;
-  font-family: var(--font-sans), sans-serif; font-size: 0.72rem; font-weight: 700; text-decoration: none;
+  font-family: "IBM Plex Sans", sans-serif; font-size: 0.72rem; font-weight: 700; text-decoration: none;
   cursor: pointer; vertical-align: 2px;
 }
 .cite-btn { background: transparent; }
@@ -337,8 +337,8 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
   padding: 12px 14px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
 }
 .hover-card strong { display: block; margin: 8px 0 6px; font-size: 0.92rem; line-height: 1.3; }
-.hover-card q { display: block; font-family: var(--font-mono), ui-monospace, monospace; font-size: 0.75rem; color: var(--paper-muted); line-height: 1.45; }
-.hover-card .url { display: block; margin-top: 8px; font-family: var(--font-mono), ui-monospace, monospace; font-size: 0.68rem; color: #1f7a6e; overflow-wrap: anywhere; }
+.hover-card q { display: block; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.75rem; color: var(--paper-muted); line-height: 1.45; }
+.hover-card .url { display: block; margin-top: 8px; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.68rem; color: #1f7a6e; overflow-wrap: anywhere; }
 
 .findings, .clashes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .finding, .quote {
@@ -356,7 +356,7 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
 .quote-title:hover { color: #8a6230; }
 .quote blockquote {
   margin: 8px 0 6px; padding-left: 12px; border-left: 2px solid var(--paper-line);
-  color: var(--paper-muted); font-family: var(--font-mono), ui-monospace, monospace; font-size: 0.8rem; font-style: normal;
+  color: var(--paper-muted); font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.8rem; font-style: normal;
 }
 .quote-why { margin: 6px 0 0; font-size: 0.78rem; color: var(--paper-muted); }
 .badge {
@@ -370,7 +370,7 @@ main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 0 20px 56px; fle
 .clash { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .voice { border: 1px solid var(--paper-line); border-radius: 12px; padding: 10px 12px; background: #fffdf9; }
 .voice header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.voice b { font-family: var(--font-serif), Georgia, serif; font-size: 0.95rem; }
+.voice b { font-family: Newsreader, Georgia, serif; font-size: 0.95rem; }
 .voice.skeptic b { color: var(--rose); }
 .voice.checker b { color: #8a6230; }
 .voice p { margin: 0; font-size: 0.86rem; color: var(--paper-muted); }
