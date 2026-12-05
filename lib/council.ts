@@ -12,10 +12,11 @@ import {
   stanceFrom,
 } from "./decision";
 import { loadDemo, matchDemo } from "./demo";
-import { detectBrain, complete, type Brain } from "./llm";
+import { detectBrain, complete, lyzrReady, type Brain } from "./llm";
 import { skillPrompt } from "./skills";
 import { gatherSources, kindLabel } from "./sources";
-import { adalQuery, agent37Respond, mirrorToBand } from "./sponsors";
+import { attachSponsorTrail, buildSponsorTrail, stageForAgent } from "./sponsor-layer";
+import { adalInstalled, adalQuery, agent37Configured, agent37Respond, mirrorToBand, readSponsorFlags } from "./sponsors";
 import { clip, normalize, overlapRatio, parseJsonObject, plain, sleep } from "./text";
 import type {
   A2AKind,
@@ -52,6 +53,23 @@ function paceMs(): number {
   return Number.isFinite(raw) ? raw : 700;
 }
 
+async function noteSponsor(speaker: Speaker, note: SponsorNote): Promise<void> {
+  const full: SponsorNote = { ...note, at: note.at ?? new Date().toISOString() };
+  speaker.notes.push(full);
+  await speaker.send({ type: "sponsor", note: full });
+}
+
+async function seedSponsors(speaker: Speaker, mode: Brief["mode"]): Promise<void> {
+  const flags = await readSponsorFlags(mode);
+  for (const entry of buildSponsorTrail([], flags)) {
+    await noteSponsor(speaker, {
+      sponsor: entry.id,
+      state: entry.state,
+      detail: entry.detail,
+    });
+  }
+}
+
 async function say(
   speaker: Speaker,
   from: AgentId,
@@ -73,8 +91,19 @@ async function say(
   await speaker.send({ type: "message", message });
   if (speaker.mirror) {
     const note = await mirrorToBand(message);
-    if (speaker.notes.length === 0 || note.state !== "skipped") {
-      speaker.notes.push(note);
+    const quiet = note.state === "skipped" || note.state === "off";
+    const prior = speaker.notes.some((item) => item.sponsor === "band");
+    if (!quiet) {
+      const seenSame = speaker.notes.some((item) => item.sponsor === "band" && item.state === note.state);
+      if (!seenSame) {
+        await noteSponsor(speaker, {
+          ...note,
+          stage: stageForAgent(message.from),
+          seat: message.from === "user" ? "scribe" : message.from,
+        });
+      }
+    } else if (!prior) {
+      await noteSponsor(speaker, { ...note, state: "off", stage: "plan" });
     }
   }
   if (speaker.pace > 0) await sleep(speaker.pace);
@@ -276,15 +305,11 @@ async function finish(input: {
       "Rejected quotes stay out of the decision and stay visible in the quote check.",
     ].join("\n"),
   );
-  await input.speaker.send({ type: "brief", brief });
-  const notes = input.sponsorNotes ?? input.speaker.notes;
-  const band = notes.filter((note) => note.sponsor === "band");
-  const lastBand = band[band.length - 1];
-  if (lastBand) await input.speaker.send({ type: "sponsor", note: lastBand });
-  for (const note of notes.filter((item) => item.sponsor !== "band")) {
-    await input.speaker.send({ type: "sponsor", note });
-  }
-  return brief;
+  const notes = [...input.speaker.notes, ...(input.sponsorNotes ?? [])];
+  const flags = await readSponsorFlags(input.mode);
+  const published = attachSponsorTrail(brief, notes, flags);
+  await input.speaker.send({ type: "brief", brief: published });
+  return published;
 }
 
 async function openCouncil(question: string, send: Send, mirror: boolean): Promise<Speaker> {
@@ -339,6 +364,13 @@ async function publishGathered(input: {
   if (input.live && Date.now() - input.started < 34000) {
     await speaker.send({ type: "status", agent: "skeptic", state: "speaking" });
     const skill = skillPrompt();
+    await noteSponsor(speaker, {
+      sponsor: "finch",
+      state: "loaded",
+      detail: "Citation discipline pasted into Sangshayi's prompt.",
+      stage: "challenge",
+      seat: "skeptic",
+    });
     const skeptic = await modelProse({
       role: "skeptic",
       sessionId: speaker.contextId,
@@ -355,6 +387,15 @@ async function publishGathered(input: {
       until: input.started + 36000,
     });
     brains.push(skeptic.brain);
+    if (skeptic.brain === "lyzr") {
+      await noteSponsor(speaker, {
+        sponsor: "lyzr",
+        state: "used",
+        detail: "Sangshayi answered through the Lyzr inference chat.",
+        stage: "challenge",
+        seat: "skeptic",
+      });
+    }
     if (!skeptic.failed) base = uniqLines([...skeptic.text.split(/\n+/), ...base]);
   }
 
@@ -364,6 +405,13 @@ async function publishGathered(input: {
   const locked = /^do not|^there is nothing/i.test(stance);
   if (input.live && !locked && Date.now() - input.started < 46000) {
     const skill = skillPrompt();
+    await noteSponsor(speaker, {
+      sponsor: "finch",
+      state: "loaded",
+      detail: "Citation discipline pasted into Lekhaka's prompt.",
+      stage: "write",
+      seat: "scribe",
+    });
     const scribe = await modelProse({
       role: "scribe",
       sessionId: speaker.contextId,
@@ -382,6 +430,15 @@ async function publishGathered(input: {
       until: input.started + 48000,
     });
     brains.push(scribe.brain);
+    if (scribe.brain === "lyzr") {
+      await noteSponsor(speaker, {
+        sponsor: "lyzr",
+        state: "used",
+        detail: "Lekhaka answered through the Lyzr inference chat.",
+        stage: "write",
+        seat: "scribe",
+      });
+    }
     if (!scribe.failed && scribeAccepts(scribe.text, docs, ruled.findings, stance)) {
       answer = scribe.text;
     }
@@ -418,6 +475,7 @@ export async function runKeyless(question: string, send: Send, mirror = false): 
     label: "Keyless gather. Public sources, no model call.",
     question,
   });
+  await seedSponsors(speaker, "keyless");
   const gathered = await gatherSources(question);
   const demo = matchDemo(question);
   if (gathered.web.length + gathered.papers.length === 0 && demo) {
@@ -460,6 +518,7 @@ export async function runLive(question: string, send: Send): Promise<Brief> {
     label: `Live council via ${brain}. If that model fails, the next configured one answers.`,
     question,
   });
+  await seedSponsors(speaker, "live");
   const gathered = await gatherSources(question);
   const demo = matchDemo(question);
   if (gathered.web.length + gathered.papers.length === 0 && demo) {
@@ -478,12 +537,28 @@ export async function runLive(question: string, send: Send): Promise<Brief> {
     live: true,
   });
   let answer = packet.answer;
-  const sponsorNotes: SponsorNote[] = [];
-  if (brain === "lyzr" && packet.provider === "lyzr") {
-    sponsorNotes.push({ sponsor: "lyzr", state: "used", detail: "Each reasoning seat went through the Lyzr inference chat API." });
+  if (!speaker.notes.some((note) => note.sponsor === "finch" && note.state === "loaded")) {
+    await noteSponsor(speaker, {
+      sponsor: "finch",
+      state: "ready",
+      detail: "Skill file is on disk. This run did not reach a model call, so it was not pasted in.",
+      stage: "write",
+    });
+  }
+  if (lyzrReady() && !speaker.notes.some((note) => note.sponsor === "lyzr" && note.state === "used")) {
+    const named = packet.provider;
+    const other = named !== "lyzr" && !named.startsWith("lyzr");
+    await noteSponsor(speaker, {
+      sponsor: "lyzr",
+      state: "ready",
+      detail: other
+        ? `Configured. This run answered with ${named}.`
+        : "Configured. No Lyzr reply landed, so the seat kept its fallback.",
+      stage: "write",
+    });
   }
 
-  if (process.env.AGENT37_API_KEY && process.env.AGENT37_INSTANCE_URL && Date.now() - started < 40000) {
+  if (agent37Configured() && Date.now() - started < 40000) {
     try {
       const second = await agent37Respond(
         [
@@ -497,47 +572,95 @@ export async function runLive(question: string, send: Send): Promise<Brief> {
       const invented = unsupportedNumbers(second.text, packet.docs);
       if (invented.length === 0 && scribeAccepts(plain(second.text), packet.docs, packet.findings, packet.stance)) {
         answer = plain(second.text);
-        sponsorNotes.push({
+        await noteSponsor(speaker, {
           sponsor: "agent37",
           state: "used",
           detail: "Agent37 rewrote the scribe pass on the configured instance.",
+          stage: "write",
+          seat: "scribe",
         });
       } else {
-        sponsorNotes.push({
+        await noteSponsor(speaker, {
           sponsor: "agent37",
           state: "failed",
           detail: invented.length
             ? `Agent37 added ${invented.join(", ")}, which is not in the packet. Draft kept.`
             : "Agent37 drifted off the packet. Draft kept.",
+          stage: "write",
+          seat: "scribe",
         });
       }
     } catch (error) {
-      sponsorNotes.push({
+      await noteSponsor(speaker, {
         sponsor: "agent37",
         state: "failed",
         detail: error instanceof Error ? error.message : "Agent37 call failed.",
+        stage: "write",
+        seat: "scribe",
       });
     }
-  } else if (process.env.AGENT37_API_KEY || process.env.AGENT37_INSTANCE_URL) {
-    sponsorNotes.push({
+  } else if (agent37Configured()) {
+    await noteSponsor(speaker, {
       sponsor: "agent37",
-      state: "skipped",
-      detail: "Need both AGENT37_API_KEY and AGENT37_INSTANCE_URL, and enough time left in the request.",
+      state: "ready",
+      detail: "Keys are set. Not enough time left to call the instance.",
+      stage: "write",
+      seat: "scribe",
+    });
+  } else if (process.env.AGENT37_API_KEY || process.env.AGENT37_INSTANCE_URL) {
+    await noteSponsor(speaker, {
+      sponsor: "agent37",
+      state: "off",
+      detail: "Needs both AGENT37_API_KEY and AGENT37_INSTANCE_URL.",
+      stage: "write",
+      seat: "scribe",
     });
   }
 
-  if (process.env.ADAL_ENABLED !== "false" && Date.now() - started < 45000) {
+  if (process.env.ADAL_ENABLED === "false") {
+    await noteSponsor(speaker, {
+      sponsor: "adal",
+      state: "off",
+      detail: "ADAL_ENABLED is false. The CLI was not called.",
+      stage: "write",
+      seat: "scribe",
+    });
+  } else if (Date.now() - started >= 45000) {
+    await noteSponsor(speaker, {
+      sponsor: "adal",
+      state: "ready",
+      detail: "Not enough time left to call the AdaL CLI.",
+      stage: "write",
+      seat: "scribe",
+    });
+  } else if (!(await adalInstalled())) {
+    await noteSponsor(speaker, {
+      sponsor: "adal",
+      state: "off",
+      detail: "adal is not installed on this host. The shodh-scout file is a coding skill and is not pasted into prompts.",
+      stage: "write",
+      seat: "scribe",
+    });
+  } else {
     try {
       const note = await adalQuery(
         ["Do not edit files. In three sentences, name one missing source for this research question.", question].join("\n"),
       );
       answer = `${answer}\n\nAdaL, on the local CLI, flagged a gap: ${clip(plain(note), 400)}`;
-      sponsorNotes.push({ sponsor: "adal", state: "used", detail: "Local AdaL CLI returned a gap note." });
-    } catch {
-      sponsorNotes.push({
+      await noteSponsor(speaker, {
         sponsor: "adal",
-        state: "skipped",
-        detail: "AdaL CLI is not installed or not logged in. The skill file is still loaded into the prompts.",
+        state: "used",
+        detail: "Local AdaL CLI returned a gap note.",
+        stage: "write",
+        seat: "scribe",
+      });
+    } catch {
+      await noteSponsor(speaker, {
+        sponsor: "adal",
+        state: "failed",
+        detail: "adal is installed but the query failed. The brief was not changed.",
+        stage: "write",
+        seat: "scribe",
       });
     }
   }
@@ -554,14 +677,14 @@ export async function runLive(question: string, send: Send): Promise<Brief> {
     stance: packet.stance,
     findings: packet.findings,
     disagreements: packet.disagreements,
-    sponsorNotes,
   });
 }
 
 export async function replayDemo(demoId: string, send: Send): Promise<Brief> {
   const demo = loadDemo(demoId);
   const pace = paceMs();
-  const brief = enrichBrief(demo.brief);
+  const flags = await readSponsorFlags("demo");
+  const brief = attachSponsorTrail(enrichBrief(demo.brief), [], flags);
   await send({
     type: "meta",
     mode: "demo",
@@ -569,6 +692,17 @@ export async function replayDemo(demoId: string, send: Send): Promise<Brief> {
     label: demo.label,
     question: demo.question,
   });
+  for (const entry of buildSponsorTrail([], flags)) {
+    await send({
+      type: "sponsor",
+      note: {
+        sponsor: entry.id,
+        state: entry.state,
+        detail: entry.detail,
+        at: new Date().toISOString(),
+      },
+    });
+  }
   for (const event of demo.events) {
     if (event.type === "meta") continue;
     if (event.type === "message") {

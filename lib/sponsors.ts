@@ -1,8 +1,22 @@
 import { execFile } from "child_process";
 import { promisify } from "util";
-import type { A2AMessage, SponsorNote } from "./types";
+import type { SponsorFlags } from "./sponsor-layer";
+import { lyzrReady } from "./llm";
+import type { A2AMessage, Brief, SponsorNote } from "./types";
 
 const exec = promisify(execFile);
+
+export async function readSponsorFlags(mode: Brief["mode"]): Promise<SponsorFlags> {
+  const adal = process.env.ADAL_ENABLED === "false" ? false : await adalInstalled();
+  return {
+    mode,
+    lyzr: lyzrReady(),
+    band: bandConfigured(),
+    finchSigning: Boolean(process.env.FINCH_KEY_ID && process.env.FINCH_REQUEST_SECRET),
+    agent37: agent37Configured(),
+    adal,
+  };
+}
 
 export function bandConfigured(): boolean {
   return Boolean(process.env.BAND_API_KEY && process.env.BAND_CHAT_ID && process.env.BAND_MENTION_HANDLE);

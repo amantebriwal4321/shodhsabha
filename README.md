@@ -100,10 +100,10 @@ All optional. With no key the app replays three recorded runs and gathers source
 - **`GROQ_API_KEY`**: Reasoning seats. Free tier works.
 - **`GROQ_MODEL`**: Defaults to `openai/gpt-oss-120b`, then `openai/gpt-oss-20b`.
 - **`OPENAI_API_KEY`, `GEMINI_API_KEY`**: Other brains, if you prefer them.
-- **`LYZR_API_KEY`, `LYZR_AGENT_ID`**: Optional Lyzr brain. Hidden from the UI unless configured.
+- **`LYZR_API_KEY`, `LYZR_AGENT_ID`**: Optional Lyzr brain. The sponsor strip shows Off until both are set, then Used when a live seat answers through Lyzr.
 - **`OPENALEX_API_KEY`**: Optional. Raises the OpenAlex budget.
 
-Sponsor adapters from an earlier hackathon (BAND mirror, Finch runtime, Agent37, AdaL) are still in the repo and stay off unless their keys are set. See `docs/SPONSORS.md`.
+The sponsor strip names each sponsor's seat and stage. Finch's citation skill is pasted into Sangshayi and Lekhaka on a live model call, and `/api/finch/health` answers with no key. BAND, Agent37, and AdaL stay off until their key or CLI is present. See `docs/SPONSORS.md`.
 
 ## Layout
 

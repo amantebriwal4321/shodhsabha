@@ -1,21 +1,23 @@
 import { DEMOS } from "@/lib/demo";
-import { detectBrain, lyzrReady } from "@/lib/llm";
-import { adalInstalled, agent37Configured, bandConfigured } from "@/lib/sponsors";
+import { detectBrain } from "@/lib/llm";
+import { buildSponsorTrail } from "@/lib/sponsor-layer";
+import { readSponsorFlags } from "@/lib/sponsors";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const adal = process.env.ADAL_ENABLED === "false" ? false : await adalInstalled();
+  const flags = await readSponsorFlags("live");
   return Response.json({
     brain: detectBrain(),
     sponsors: {
-      lyzr: lyzrReady(),
-      band: bandConfigured(),
-      finch: Boolean(process.env.FINCH_REQUEST_SECRET && process.env.FINCH_KEY_ID),
-      agent37: agent37Configured(),
-      adal,
+      lyzr: flags.lyzr,
+      band: flags.band,
+      finch: flags.finchSigning,
+      agent37: flags.agent37,
+      adal: flags.adal,
     },
+    sponsorTrail: buildSponsorTrail([], flags),
     demos: DEMOS.map((demo) => ({
       id: demo.id,
       question: demo.question,

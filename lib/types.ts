@@ -89,12 +89,35 @@ export type Brief = {
   findings?: Finding[];
   disagreements?: Disagreement[];
   capturedAt?: string;
+  sponsors?: SponsorTrailEntry[];
 };
 
+export type SponsorId = "lyzr" | "band" | "finch" | "agent37" | "adal";
+
+export type SponsorRunState = "used" | "loaded" | "ready" | "off" | "failed";
+
+export type SponsorStage = "plan" | "gather" | "challenge" | "rule" | "write";
+
 export type SponsorNote = {
-  sponsor: "band" | "agent37" | "adal" | "lyzr" | "finch";
-  state: "used" | "skipped" | "failed";
+  sponsor: SponsorId;
+  state: SponsorRunState | "skipped";
   detail: string;
+  stage?: SponsorStage;
+  seat?: AgentId;
+  at?: string;
+};
+
+export type SponsorTrailEntry = {
+  id: SponsorId;
+  name: string;
+  role: string;
+  stagesLabel: string;
+  seatsLabel: string;
+  why: string;
+  env: string;
+  state: SponsorRunState;
+  detail: string;
+  when: string;
 };
 
 export type SabhaEvent =
