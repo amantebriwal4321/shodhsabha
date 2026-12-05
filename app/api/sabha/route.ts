@@ -1,6 +1,6 @@
 import { writeCache } from "@/lib/cache";
 import { runSabha } from "@/lib/council";
-import { cleanQuestion, clientIp, guard } from "@/lib/guard";
+import { cleanQuestion, clientIp, guard, researchQuestionError } from "@/lib/guard";
 import { encodeSSE } from "@/lib/sse";
 import type { Brief, SabhaEvent } from "@/lib/types";
 
@@ -14,7 +14,15 @@ export async function POST(request: Request) {
     demoId?: unknown;
     forceDemo?: unknown;
   } | null;
-  const question = cleanQuestion(body?.question);
+  const raw = body?.question;
+  if (typeof raw !== "string" || !raw.trim()) {
+    return Response.json({ error: "Ask a question, from 3 to 500 characters." }, { status: 400 });
+  }
+  const rejection = researchQuestionError(raw);
+  if (rejection) {
+    return Response.json({ error: rejection }, { status: 400 });
+  }
+  const question = cleanQuestion(raw);
   if (!question) {
     return Response.json({ error: "Ask a question, from 3 to 500 characters." }, { status: 400 });
   }

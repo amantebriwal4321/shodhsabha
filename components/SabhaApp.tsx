@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { COUNCIL, agentById } from "@/lib/agents";
+import { researchQuestionError } from "@/lib/guard";
 import { buildSponsorTrail, overlayTrail } from "@/lib/sponsor-layer";
+import { readableMessage } from "@/lib/text";
 import type { A2AMessage, AgentId, Brief, Citation, Disagreement, Finding, SponsorNote, SponsorTrailEntry } from "@/lib/types";
 import { SponsorStrip, SponsorTick, sponsorMark } from "./SponsorStrip";
 
@@ -174,6 +176,7 @@ function Monogram({ id, size = 34 }: { id: AgentId; size?: number }) {
 }
 
 function friendly(message: string): string {
+  if (/not a research question/i.test(message)) return message;
   if (/already in session|few seconds/i.test(message)) return "The council is already in session. Wait a few seconds and try again.";
   if (/timed? ?out|abort|504|gateway/i.test(message)) return "The council ran out of time on that one. Try a shorter question, or pick a sample.";
   if (/characters|ask a question|too short/i.test(message)) return "Ask a question, from 3 to 500 characters.";
@@ -382,7 +385,8 @@ function Bubble({ message }: { message: A2AMessage }) {
   const [open, setOpen] = useState(false);
   const from = agentById(message.from);
   const to = agentById(message.to);
-  const long = message.text.length > 280;
+  const text = readableMessage(message.text);
+  const long = text.length > 280;
   return (
     <article className={`bubble kind-${message.kind}`} data-testid={`msg-${message.kind}`}>
       <Monogram id={message.from} size={30} />
@@ -393,7 +397,7 @@ function Bubble({ message }: { message: A2AMessage }) {
           <span>{message.to === "user" ? "you" : to.hindi || to.name}</span>
           <em className="kind">{KIND_LABEL[message.kind] ?? message.kind}</em>
         </header>
-        <p className={long && !open ? "clamped" : ""}>{message.text}</p>
+        <p className={long && !open ? "clamped" : ""}>{text}</p>
         {long ? (
           <button type="button" className="link" onClick={() => setOpen((value) => !value)}>
             {open ? "Show less" : "Show full message"}
@@ -483,6 +487,20 @@ export function SabhaApp() {
     async (nextQuestion: string, demoId?: string) => {
       const trimmed = nextQuestion.trim();
       if (!trimmed || running) return;
+      const rejection = researchQuestionError(trimmed);
+      if (rejection) {
+        lastQuestion.current = trimmed;
+        setQuestion(trimmed);
+        setBrief(null);
+        setFeed([]);
+        setNotes([]);
+        setMode("");
+        setCached(false);
+        setSeats({});
+        setPhase("idle");
+        setError(rejection);
+        return;
+      }
       lastQuestion.current = trimmed;
       setQuestion(trimmed);
       setPhase("running");
@@ -672,7 +690,10 @@ export function SabhaApp() {
               id="q"
               data-testid="question-input"
               value={question}
-              onChange={(event) => setQuestion(event.target.value)}
+              onChange={(event) => {
+                setQuestion(event.target.value);
+                if (!started) setError("");
+              }}
               placeholder="Is it worth opening a cloud kitchen in Koramangala?"
               maxLength={500}
               autoComplete="off"
@@ -683,6 +704,14 @@ export function SabhaApp() {
               {running ? "Council in session" : "Convene the sabha"}
             </button>
           </form>
+          {error && !started ? (
+            <div className="alert" role="alert" data-testid="research-error">
+              <div>
+                <b>That did not go through.</b>
+                <p>{error}</p>
+              </div>
+            </div>
+          ) : null}
           <div className={started ? "samples compact" : "samples"} role="group" aria-label="Sample questions">
             {demos.map((demo) => (
               <button

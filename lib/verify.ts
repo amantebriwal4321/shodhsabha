@@ -49,8 +49,15 @@ export function topicalClaims(question: string, claims: Claim[]): Claim[] {
   return claims.filter((claim) => overlapRatio(question, `${claim.title} ${claim.excerpt}`) >= 0.34);
 }
 
-export function confidenceFrom(claims: Claim[], extraPenalty = 0, question?: string): number {
-  const pool = question ? topicalClaims(question, claims) : claims;
+export function confidenceFrom(
+  claims: Claim[],
+  extraPenalty = 0,
+  question?: string,
+  blocked?: ReadonlySet<string>,
+): number {
+  const topical = question ? topicalClaims(question, claims) : claims;
+  // A quote can sit inside the page and still not answer. Those stay out of the share.
+  const pool = blocked && blocked.size > 0 ? topical.filter((claim) => !blocked.has(claim.id)) : topical;
   if (pool.length === 0) return 12;
   const weight: Record<ClaimStatus, number> = {
     verified: 1,

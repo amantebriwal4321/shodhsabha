@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { matchDemo } from "../lib/demo";
+import { runSabha } from "../lib/council";
+import { readableMessage } from "../lib/text";
 import { finchCanonical, finchSecretBytes, finchSignature } from "../lib/finch-sign";
 import { citationSkill } from "../lib/skills";
 import { bestExcerpt, parseArxiv, parseDuckDuckGo, wikiQueries } from "../lib/sources";
@@ -18,6 +20,60 @@ const doc = (over: Partial<SourceDoc>): SourceDoc => ({
   excerpt: "Retrieval grounding reduced unsupported claims in the reported sample.",
   text: "Retrieval grounding reduced unsupported claims in the reported sample. The study did not measure a hospital deployment.",
   ...over,
+});
+
+test("sangshayi json fences render as the prose inside them", () => {
+  const fenced = [
+    "Holding each claim up to the question.",
+    "",
+    '```json',
+    '{"prose":"c1 is not relevant, c2 does not answer the question."}',
+    "```",
+    "",
+    "Pramanika, rule on these flags. A quote stays only if it is in the page.",
+  ].join("\n");
+  const text = readableMessage(fenced);
+  assert.match(text, /Holding each claim up to the question/);
+  assert.match(text, /c1 is not relevant, c2 does not answer the question/);
+  assert.match(text, /Pramanika, rule on these flags/);
+  assert.doesNotMatch(text, /```|prose/);
+  const truncated = '```json {"prose":"c1 is not relevant, c2 does not answer the question."}';
+  const partial = readableMessage(truncated);
+  assert.match(partial, /c1 is not relevant/);
+  assert.doesNotMatch(partial, /```|prose/);
+  const plain = "Holding each claim up to the question.\n\nc1 shares little vocabulary with the question.";
+  assert.equal(readableMessage(plain), plain);
+});
+
+test("a greeting is refused before the council sends anything", async () => {
+  let called = false;
+  await assert.rejects(
+    () =>
+      runSabha({
+        question: "HEY",
+        send: () => {
+          called = true;
+        },
+      }),
+    /research question/,
+  );
+  assert.equal(called, false);
+});
+
+test("POST /api/sabha rejects a greeting as JSON and does not open a stream", async () => {
+  const { POST } = await import("../app/api/sabha/route");
+  const response = await POST(
+    new Request("http://localhost/api/sabha", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ question: "HEY" }),
+    }),
+  );
+  assert.equal(response.status, 400);
+  assert.equal(response.headers.get("content-type")?.includes("text/event-stream"), false);
+  const payload = (await response.json()) as { error?: string };
+  assert.match(payload.error ?? "", /research question/);
+  assert.match(payload.error ?? "", /Is creatine safe/);
 });
 
 test("quote check accepts an excerpt that sits in the fetched text", () => {

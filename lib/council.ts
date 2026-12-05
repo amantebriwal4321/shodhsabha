@@ -3,21 +3,24 @@ import { enrichBrief, renderBrief } from "./brief";
 import { readCache, type CacheEntry } from "./cache";
 import {
   answerFrom,
+  applyRulings,
   checkerSpeech,
   confidenceCap,
   disagreementsFrom,
   extraChallenges,
   findingsFrom,
+  irrelevantClaimIds,
   skepticAck,
   stanceFrom,
 } from "./decision";
 import { loadDemo, matchDemo } from "./demo";
+import { researchQuestionError } from "./guard";
 import { detectBrain, complete, lyzrReady, type Brain } from "./llm";
 import { skillPrompt } from "./skills";
 import { gatherSources, kindLabel } from "./sources";
 import { attachSponsorTrail, buildSponsorTrail, stageForAgent } from "./sponsor-layer";
 import { adalInstalled, adalQuery, agent37Configured, agent37Respond, mirrorToBand, readSponsorFlags } from "./sponsors";
-import { clip, normalize, overlapRatio, parseJsonObject, plain, sleep } from "./text";
+import { clip, normalize, overlapRatio, parseJsonObject, plain, readableMessage, sleep } from "./text";
 import type {
   A2AKind,
   A2AMessage,
@@ -217,7 +220,8 @@ async function modelProse(input: {
       timeoutMs,
     });
     const parsed = parseJsonObject(raw.text);
-    const prose = typeof parsed?.prose === "string" ? parsed.prose : raw.text;
+    const fromJson = typeof parsed?.prose === "string" ? parsed.prose : "";
+    const prose = fromJson.trim() ? fromJson : readableMessage(raw.text);
     const text = clip(plain(prose), 900);
     if (text.length < 24) return { text: input.fallback, failed: "empty model text", brain: raw.brain };
     return { text, brain: raw.brain };
@@ -248,7 +252,7 @@ async function deliberate(
   base: string[],
 ): Promise<{ claims: Claim[]; challenges: string[]; disagreements: Disagreement[]; findings: Finding[] }> {
   const claims = verifyClaims(draft, docs);
-  const challenges = uniqLines([...base, ...extraChallenges(question, claims)]);
+  const challenges = uniqLines([...base, ...extraChallenges(question, claims)].map((line) => readableMessage(line)));
   await say(
     speaker,
     "skeptic",
@@ -400,8 +404,10 @@ async function publishGathered(input: {
   }
 
   const ruled = await deliberate(speaker, question, docs, draft, base);
-  const stance = stanceFrom(question, ruled.claims, ruled.findings);
-  let answer = answerFrom(question, ruled.claims, ruled.findings);
+  const blocked = irrelevantClaimIds(question, ruled.claims, ruled.challenges);
+  const findings = applyRulings(ruled.findings, blocked);
+  const stance = stanceFrom(question, ruled.claims, findings, blocked);
+  let answer = answerFrom(question, ruled.claims, findings, blocked);
   const locked = /^do not|^there is nothing/i.test(stance);
   if (input.live && !locked && Date.now() - input.started < 46000) {
     const skill = skillPrompt();
@@ -423,7 +429,7 @@ async function publishGathered(input: {
         skill,
         'Return JSON only: {"prose":"..."}',
       ].join(" "),
-      user: `Question: ${question}\n\nDecision draft:\n${stance}\n\nFindings:\n${ruled.findings
+      user: `Question: ${question}\n\nDecision draft:\n${stance}\n\nFindings:\n${findings
         .map((finding) => `${finding.id} [${finding.strength}] ${finding.text}`)
         .join("\n")}`,
       fallback: answer,
@@ -439,7 +445,7 @@ async function publishGathered(input: {
         seat: "scribe",
       });
     }
-    if (!scribe.failed && scribeAccepts(scribe.text, docs, ruled.findings, stance)) {
+    if (!scribe.failed && scribeAccepts(scribe.text, docs, findings, stance)) {
       answer = scribe.text;
     }
   }
@@ -449,8 +455,8 @@ async function publishGathered(input: {
     topicalClaims(question, ruled.claims).every((claim) => !/\b(profit|rent|margin|revenue|loss|payback|cost)\b/i.test(claim.excerpt));
   const confidence = confidenceCap(
     stance,
-    ruled.findings,
-    confidenceFrom(ruled.claims, moneyGap ? 28 : 0, question),
+    findings,
+    confidenceFrom(ruled.claims, moneyGap ? 28 : 0, question, blocked),
   );
   return {
     docs,
@@ -459,7 +465,7 @@ async function publishGathered(input: {
     answer,
     confidence,
     stance,
-    findings: ruled.findings,
+    findings,
     disagreements: ruled.disagreements,
     provider: input.live ? providerLabel(input.provider, brains) : input.provider,
   };
@@ -748,6 +754,8 @@ async function replayCached(entry: CacheEntry, send: Send): Promise<Brief> {
 
 export async function runSabha(options: RunOptions): Promise<Brief> {
   const question = options.question.trim();
+  const rejection = researchQuestionError(question);
+  if (rejection) throw new Error(rejection);
   const brain = detectBrain();
   const named = options.demoId ? { id: options.demoId } : null;
   const matched = matchDemo(question);

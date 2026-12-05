@@ -1,4 +1,4 @@
-import { firstSentence, normalize, overlapRatio } from "./text";
+import { firstSentence, normalize, overlapRatio, readableMessage } from "./text";
 import { topicalClaims, weakAgainstQuestion } from "./verify";
 import type { Claim, Disagreement, EvidenceStrength, Finding, Ruling, SourceKind } from "./types";
 
@@ -73,6 +73,69 @@ export function findingsFrom(question: string, claims: Claim[]): Finding[] {
     .slice(0, 6);
 }
 
+function relevanceHit(line: string): boolean {
+  const text = line.replace(/[’‘]/g, "'");
+  return (
+    /\b(not relevant|irrelevant|unrelated|off[- ]topic|not answering)\b/i.test(text) ||
+    /\b(does not|doesn't|do not|don't|cannot|can't|fails to|did not|didn't)\s+answer\b/i.test(text) ||
+    /\bnot an answer\b/i.test(text) ||
+    /\b(does not|doesn't|do not|don't)\s+(address|bear on)\b/i.test(text) ||
+    /\b(none|nothing|neither)\b(?:\s+\w+){0,6}\s+answers?\b/i.test(text)
+  );
+}
+
+function keepsQuote(line: string): boolean {
+  return /\b(answers the question|is relevant|are relevant|supports the question|on point)\b/i.test(line) && !relevanceHit(line);
+}
+
+function looksLikeFlag(line: string): boolean {
+  return (
+    relevanceHit(line) ||
+    /\b(wrong|drop|not in the packet|not a settlement|do not treat|background|little vocabulary|will not accept|too weak|unrelated|not support)\b/i.test(line)
+  );
+}
+
+function blanketRejection(line: string): boolean {
+  if (!relevanceHit(line)) return false;
+  return /\b(none|nothing|no claims?|no quotes?|no sources?|these (pages|quotes|sources|claims)|the packet|this packet|all of (them|these)|none of (them|these))\b/i.test(line);
+}
+
+function claimIdsIn(line: string): string[] {
+  return [...new Set([...line.matchAll(/\bc(\d+)\b/gi)].map((match) => `c${match[1]}`))];
+}
+
+function clauseFor(id: string, line: string): string {
+  const match = new RegExp(`\\b${id}\\b`, "i").exec(line);
+  if (!match || match.index === undefined) return line.trim();
+  const from = line.slice(match.index);
+  const next = /\bc\d+\b/i.exec(from.slice(match[0].length));
+  const end = next && next.index !== undefined ? match[0].length + next.index : from.length;
+  return from.slice(0, end).trim();
+}
+
+function sentenceContaining(id: string, line: string): string {
+  const parts = line.split(/(?<=[.!?])\s+/).map((part) => part.trim()).filter(Boolean);
+  return parts.find((part) => new RegExp(`\\b${id}\\b`, "i").test(part)) ?? line.trim();
+}
+
+/** True when this claim, not a neighbour in the same line, was marked as not answering. */
+function markedIrrelevant(id: string, line: string): boolean {
+  const sentences = line.split(/(?<=[.!?])\s+/).map((part) => part.trim()).filter(Boolean);
+  const homes = sentences.filter((sentence) => new RegExp(`\\b${id}\\b`, "i").test(sentence));
+  const scope = homes.length ? homes : [line];
+  return scope.some((sentence) => {
+    const ids = claimIdsIn(sentence);
+    if (!ids.includes(id)) return relevanceHit(sentence);
+    if (ids.length <= 1) return relevanceHit(sentence);
+    const mine = clauseFor(id, sentence);
+    if (relevanceHit(mine)) return true;
+    if (keepsQuote(mine) || (looksLikeFlag(mine) && !relevanceHit(mine))) return false;
+    const others = ids.filter((other) => other !== id);
+    if (others.some((other) => keepsQuote(clauseFor(other, sentence)))) return false;
+    return relevanceHit(sentence);
+  });
+}
+
 function rule(question: string, claim: Claim | undefined, line: string): { ruling: Ruling; checker: string } {
   if (/rent, margin, or payback|will not accept a yes/i.test(line)) {
     return {
@@ -90,6 +153,12 @@ function rule(question: string, claim: Claim | undefined, line: string): { rulin
     return {
       ruling: "upheld",
       checker: "The quote is not in the fetched page. It stays out of the brief.",
+    };
+  }
+  if (relevanceHit(line) || markedIrrelevant(claim.id, line)) {
+    return {
+      ruling: "upheld",
+      checker: "The quote is in the page, and the flag stands. It does not answer the question, so it cannot carry the decision.",
     };
   }
   const weak = weakAgainstQuestion(question, claim);
@@ -117,26 +186,76 @@ function rule(question: string, claim: Claim | undefined, line: string): { rulin
   };
 }
 
-export function disagreementsFrom(question: string, claims: Claim[], challenges: string[]): Disagreement[] {
+function judgeAll(question: string, claims: Claim[], challenges: string[]): Disagreement[] {
   const out: Disagreement[] = [];
   const seen = new Set<string>();
-  for (const raw of challenges) {
-    const line = raw.trim();
-    if (line.length < 12) continue;
-    const match = line.match(/\bc(\d+)\b/i);
-    const claim = match ? claims.find((item) => item.id === `c${match[1]}`) : undefined;
-    const key = `${claim?.id ?? "general"}:${normalize(line).slice(0, 72)}`;
-    if (seen.has(key)) continue;
+  const push = (claim: Claim | undefined, line: string) => {
+    const shown = line.trim();
+    if (shown.length < 12) return;
+    const key = `${claim?.id ?? "general"}:${normalize(shown).slice(0, 72)}`;
+    if (seen.has(key)) return;
     seen.add(key);
-    const judged = rule(question, claim, line);
+    const judged = rule(question, claim, shown);
     out.push({
       claimId: claim?.id ?? "",
-      skeptic: line,
+      skeptic: shown,
       ruling: judged.ruling,
       checker: judged.checker,
     });
+  };
+
+  for (const raw of challenges) {
+    const line = readableMessage(raw).trim();
+    if (line.length < 12) continue;
+    const ids = claimIdsIn(line);
+    if (ids.length === 0 && blanketRejection(line)) {
+      const citeable = claims.filter((claim) => claim.status !== "rejected");
+      if (citeable.length === 0) push(undefined, line);
+      else for (const claim of citeable) push(claim, line);
+      continue;
+    }
+    if (ids.length <= 1) {
+      const claim = ids[0] ? claims.find((item) => item.id === ids[0]) : undefined;
+      push(claim, line);
+      continue;
+    }
+    for (const id of ids) {
+      const claim = claims.find((item) => item.id === id);
+      const sentence = sentenceContaining(id, line);
+      const clause = clauseFor(id, sentence);
+      if (!markedIrrelevant(id, line) && !looksLikeFlag(clause)) continue;
+      push(claim, markedIrrelevant(id, line) ? sentence : clause);
+    }
   }
-  return out.slice(0, 6);
+  return out;
+}
+
+export function disagreementsFrom(question: string, claims: Claim[], challenges: string[]): Disagreement[] {
+  return judgeAll(question, claims, challenges).slice(0, 6);
+}
+
+/** Claims Sangshayi marked as not answering. A verified substring does not keep them in support. */
+export function irrelevantClaimIds(question: string, claims: Claim[], challenges: string[]): Set<string> {
+  const ids = new Set<string>();
+  for (const item of judgeAll(question, claims, challenges)) {
+    if (item.ruling !== "upheld" || !item.claimId || !relevanceHit(item.skeptic)) continue;
+    const claim = claims.find((entry) => entry.id === item.claimId);
+    if (!claim || claim.status === "rejected") continue;
+    ids.add(item.claimId);
+  }
+  return ids;
+}
+
+export function applyRulings(findings: Finding[], blocked: ReadonlySet<string>): Finding[] {
+  if (blocked.size === 0) return findings;
+  return findings.map((finding) => {
+    if (!blocked.has(finding.id) || finding.strength === "weak") return finding;
+    return {
+      ...finding,
+      strength: "weak",
+      why: "The quote is in the page. Sangshayi showed it does not answer the question, so it is not support.",
+    };
+  });
 }
 
 export function extraChallenges(question: string, claims: Claim[]): string[] {
@@ -167,7 +286,12 @@ export function confidenceCap(stance: string, findings: Finding[], score: number
   return score;
 }
 
-export function stanceFrom(question: string, claims: Claim[], findings: Finding[]): string {
+function liveFindings(findings: Finding[], blocked?: ReadonlySet<string>): Finding[] {
+  if (!blocked || blocked.size === 0) return findings;
+  return findings.map((finding) => (blocked.has(finding.id) ? { ...finding, strength: "weak" as const } : finding));
+}
+
+export function stanceFrom(question: string, claims: Claim[], findings: Finding[], blocked?: ReadonlySet<string>): string {
   const citeable = claims.filter((claim) => claim.status !== "rejected");
   if (citeable.length === 0) {
     return "There is nothing to decide. The scouts did not bring a page that answers this.";
@@ -181,23 +305,29 @@ export function stanceFrom(question: string, claims: Claim[], findings: Finding[
       return "Do not decide from this packet. It has no rent, margin, or payback for the question you asked.";
     }
   }
-  const strong = findings.filter((finding) => finding.strength === "strong");
+  const live = liveFindings(findings, blocked);
+  const strong = live.filter((finding) => finding.strength === "strong");
   if (strong.length >= 2) {
     return `You can lean on ${strong.length} strong sources for a narrow claim. Read the limits before you act.`;
   }
   if (strong.length === 1) {
     return "One strong source supports a narrow claim. That is not enough to close the question.";
   }
-  const moderate = findings.filter((finding) => finding.strength === "moderate").length;
+  const moderate = live.filter((finding) => finding.strength === "moderate").length;
   if (moderate > 0) {
     return "The overlap is real, and the evidence is only moderate. Use this as a map, not a verdict.";
+  }
+  if (blocked && blocked.size > 0) {
+    return "Do not treat this packet as an answer. The quotes are in the pages, and they do not answer the question you asked.";
   }
   return "The sources only brush the question. Use the findings as a map of the gap, not as a verdict.";
 }
 
-export function answerFrom(question: string, claims: Claim[], findings: Finding[]): string {
-  const stance = stanceFrom(question, claims, findings);
-  const useful = findings.filter((finding) => finding.strength === "strong" || finding.strength === "moderate").slice(0, 3);
+export function answerFrom(question: string, claims: Claim[], findings: Finding[], blocked?: ReadonlySet<string>): string {
+  const stance = stanceFrom(question, claims, findings, blocked);
+  const useful = liveFindings(findings, blocked)
+    .filter((finding) => finding.strength === "strong" || finding.strength === "moderate")
+    .slice(0, 3);
   if (useful.length === 0) {
     return `${stance} The findings below show what came back, including the weak pages.`;
   }

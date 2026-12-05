@@ -1,7 +1,9 @@
 import {
   answerFrom,
+  applyRulings,
   disagreementsFrom,
   findingsFrom,
+  irrelevantClaimIds,
   stanceFrom,
 } from "./decision";
 import { kindLabel } from "./sources";
@@ -34,10 +36,11 @@ export function renderBrief(input: {
   findings?: Finding[];
   disagreements?: Disagreement[];
 }): Brief {
-  const findings = input.findings ?? findingsFrom(input.question, input.claims);
   const disagreements =
     input.disagreements ?? disagreementsFrom(input.question, input.claims, input.challenges);
-  const stance = input.stance || stanceFrom(input.question, input.claims, findings);
+  const blocked = irrelevantClaimIds(input.question, input.claims, input.challenges);
+  const findings = applyRulings(input.findings ?? findingsFrom(input.question, input.claims), blocked);
+  const stance = input.stance || stanceFrom(input.question, input.claims, findings, blocked);
   const citeable = input.claims.filter((claim) => claim.status !== "rejected");
   const lines: string[] = [];
   lines.push(`# ${input.question}`);
@@ -84,7 +87,7 @@ export function renderBrief(input: {
   lines.push("");
   lines.push("## Confidence");
   lines.push(
-    `${input.confidence} / 100. The score is the share of quotes that matched fetched text, with a penalty when the packet is thin. It is not a probability that a decision will work.`,
+    `${input.confidence} / 100. The score counts quotes that matched the fetched text and still answer the question. A verified quote that does not answer it does not raise the score. It is not a probability that a decision will work.`,
   );
   lines.push("");
   lines.push("## Open questions");
@@ -148,13 +151,17 @@ export function enrichBrief(brief: Brief): Brief {
           : "Excerpt does not match the fetched text.",
   }));
   const challenges = challengesFromMarkdown(brief.markdown);
-  const findings = brief.findings?.length ? brief.findings : findingsFrom(brief.question, claims);
+  const blocked = irrelevantClaimIds(brief.question, claims, challenges);
+  const findings = applyRulings(
+    brief.findings?.length ? brief.findings : findingsFrom(brief.question, claims),
+    blocked,
+  );
   const disagreements = brief.disagreements?.length
     ? brief.disagreements
     : disagreementsFrom(brief.question, claims, challenges);
-  const stance = brief.stance || stanceFrom(brief.question, claims, findings);
+  const stance = brief.stance || stanceFrom(brief.question, claims, findings, blocked);
   const stale = /^The fetched pages support a narrow reading|^The scouts fetched|^I cannot answer/.test(brief.answer);
-  const answer = !brief.answer || stale ? answerFrom(brief.question, claims, findings) : brief.answer;
+  const answer = !brief.answer || stale ? answerFrom(brief.question, claims, findings, blocked) : brief.answer;
   return renderBrief({
     question: brief.question,
     mode: brief.mode,
