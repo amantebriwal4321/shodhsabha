@@ -118,6 +118,44 @@ const AUX = new Set([
   "very",
   "please",
   "pls",
+  "i",
+  "me",
+  "my",
+  "mine",
+  "you",
+  "your",
+  "yours",
+  "u",
+  "ur",
+  "we",
+  "us",
+  "our",
+  "they",
+  "them",
+  "their",
+  "he",
+  "him",
+  "his",
+  "she",
+  "her",
+  "going",
+  "goin",
+  "today",
+  "now",
+  "up",
+  "whats",
+  "wats",
+  "wassup",
+  "fine",
+  "good",
+  "well",
+  "bro",
+  "buddy",
+  "dude",
+  "man",
+  "sir",
+  "maam",
+  "everyone",
 ]);
 
 const FILLER = new Set([
@@ -158,6 +196,36 @@ const FILLER = new Set([
 const GREETING_LINE =
   /^(?:hi+|hey+|hello+|helo+|heya|hiya|yo+|sup|howdy|hola|namaste|namaskar)$|^(?:hi+|hey+|hello+|heya|hiya|yo+|sup|howdy|hola)\s+(?:there|everyone|all|team|folks|guys|world|sabha|you|again)$|^(?:thanks|thank you|thankyou|thx|ty|ok|okay|k|cool|bye+|goodbye|cheers|wassup|whats up)$|^(?:good morning|good afternoon|good evening|good night)$|^(?:test|testing|foo|bar|baz|abc|xyz|lol+|lmao|hmm+|huh|blah)$|^(?:(?:asdf)+|(?:qwerty)+)$/;
 
+// Words that can trail a small-talk phrase without turning it into a question.
+const SMALL_TALK_TAIL =
+  "(?:\\s+(?:doing|going|goin|today|now|up|fine|good|well|bro|buddy|dude|man|sir|maam|everyone|there|too|also|again|friend|pal|mate|folks|guys|all|team|thanks|thank|please|pls|lol|ok|okay|right|yeah|ya|lately|my|mine|you|your|yours|u|i|me|we|us|and))*";
+
+// Checked on canon text after a leading greeting is stripped. Apostrophes are already spaces.
+const SMALL_TALK = new RegExp(
+  "^(?:" +
+    [
+      `how (?:are|r) (?:you|u|ya)${SMALL_TALK_TAIL}`,
+      "how ru",
+      `how (?:is|s) it goin(?:g)?${SMALL_TALK_TAIL}`,
+      `hows it goin(?:g)?${SMALL_TALK_TAIL}`,
+      `how have you been${SMALL_TALK_TAIL}`,
+      `(?:what s up|whats up|whatsup|wats up|wassup)${SMALL_TALK_TAIL}`,
+      `who are you${SMALL_TALK_TAIL}`,
+      `what are you${SMALL_TALK_TAIL}`,
+      `what (?:is|s) (?:your|ur) name${SMALL_TALK_TAIL}`,
+      `whats (?:your|ur) name${SMALL_TALK_TAIL}`,
+      `what can you do${SMALL_TALK_TAIL}`,
+      `are you (?:there|ai|real|a bot|a robot|an ai|human)${SMALL_TALK_TAIL}`,
+      `nice to meet you${SMALL_TALK_TAIL}`,
+      `how (?:is|s) life${SMALL_TALK_TAIL}`,
+      `hows life${SMALL_TALK_TAIL}`,
+      `how (?:is|s) your day${SMALL_TALK_TAIL}`,
+      `hows your day${SMALL_TALK_TAIL}`,
+      "good (?:morning|afternoon|evening|night)(?:\\s.*)?",
+    ].join("|") +
+    ")$",
+);
+
 function canonQuestion(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -176,7 +244,7 @@ function asksSomething(original: string, text: string): boolean {
 }
 
 /**
- * Greetings, keyboard mash, and a single word are not research questions.
+ * Greetings, small talk, keyboard mash, and a single word are not research questions.
  * Returns the message to show, or null when the council should run.
  * Empty input returns null so the length check can keep its own message.
  */
@@ -185,6 +253,7 @@ export function researchQuestionError(value: string): string | null {
   if (!text) return value.trim() ? RESEARCH_QUESTION_ERROR : null;
   if (GREETING_LINE.test(text)) return RESEARCH_QUESTION_ERROR;
   const body = text.replace(/^(?:hi+|hey+|hello+|heya|hiya|yo+|sup|howdy|hola|namaste|please|pls)\s+/, "");
+  if (SMALL_TALK.test(body)) return RESEARCH_QUESTION_ERROR;
   const tokens = body.split(" ").filter(Boolean);
   const content = tokens.filter((token) => token.length > 2 && !AUX.has(token) && !FILLER.has(token));
   const useful = content.filter((token) => !looksLikeGibberish(token));
