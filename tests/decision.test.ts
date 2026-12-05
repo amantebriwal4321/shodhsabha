@@ -315,7 +315,7 @@ test("small talk is not a research question", () => {
 });
 
 test("interface copy has no em or en dashes", () => {
-  const files = ["components/SabhaApp.tsx", "lib/decision.ts", "app/globals.css", "README.md"];
+  const files = ["components/SabhaApp.tsx", "components/IntroSplash.tsx", "components/introBoot.ts", "app/page.tsx", "lib/decision.ts", "app/globals.css", "README.md"];
   for (const file of files) {
     const text = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     assert.equal(/\u2014|\u2013|\u2015/.test(text), false, file);
