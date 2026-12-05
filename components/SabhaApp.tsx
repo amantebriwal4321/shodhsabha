@@ -3,14 +3,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { COUNCIL, agentById } from "@/lib/agents";
-import type { A2AMessage, AgentId, Brief, Citation, Disagreement, Finding, SponsorNote } from "@/lib/types";
+import { buildSponsorTrail, overlayTrail } from "@/lib/sponsor-layer";
+import type { A2AMessage, AgentId, Brief, Citation, Disagreement, Finding, SponsorNote, SponsorTrailEntry } from "@/lib/types";
+import { SponsorStrip, SponsorTick, sponsorMark } from "./SponsorStrip";
 
 type DemoChip = { id: string; question: string; blurb: string };
 type Health = {
   brain: string;
   sponsors: Record<string, boolean>;
+  sponsorTrail?: SponsorTrailEntry[];
   demos: DemoChip[];
 };
+
+type FeedItem =
+  | { kind: "message"; key: string; message: A2AMessage }
+  | { kind: "sponsor"; key: string; note: SponsorNote };
+
+const FALLBACK_TRAIL = buildSponsorTrail([], {
+  mode: "live",
+  lyzr: false,
+  band: false,
+  finchSigning: false,
+  agent37: false,
+  adal: false,
+});
 
 type SeatState = "idle" | "speaking" | "done";
 type Phase = "idle" | "running" | "done" | "failed";
@@ -392,11 +408,12 @@ export function SabhaApp() {
   const [health, setHealth] = useState<Health | null>(null);
   const [question, setQuestion] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
-  const [messages, setMessages] = useState<A2AMessage[]>([]);
+  const [feed, setFeed] = useState<FeedItem[]>([]);
   const [seats, setSeats] = useState<Record<string, SeatState>>({});
   const [brief, setBrief] = useState<Brief | null>(null);
   const [mode, setMode] = useState("");
   const [cached, setCached] = useState(false);
+  const [baseline, setBaseline] = useState<SponsorTrailEntry[]>(FALLBACK_TRAIL);
   const [notes, setNotes] = useState<SponsorNote[]>([]);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState<"" | "md" | "pdf">("");
@@ -414,7 +431,10 @@ export function SabhaApp() {
   useEffect(() => {
     fetch("/api/health")
       .then((response) => response.json())
-      .then((payload: Health) => setHealth(payload))
+      .then((payload: Health) => {
+        setHealth(payload);
+        if (payload.sponsorTrail?.length) setBaseline(payload.sponsorTrail);
+      })
       .catch(() => setHealth(null));
     const saved = window.localStorage.getItem("sabha-theme");
     const initial = saved === "light" || saved === "dark" ? saved : "dark";
@@ -436,7 +456,7 @@ export function SabhaApp() {
   useEffect(() => {
     const node = threadRef.current;
     if (node) node.scrollTop = node.scrollHeight;
-  }, [messages.length, running]);
+  }, [feed.length, running]);
 
   const flip = () => {
     const next = theme === "dark" ? "light" : "dark";
@@ -466,7 +486,7 @@ export function SabhaApp() {
       lastQuestion.current = trimmed;
       setQuestion(trimmed);
       setPhase("running");
-      setMessages([]);
+      setFeed([]);
       setBrief(null);
       setNotes([]);
       setError("");
@@ -499,11 +519,22 @@ export function SabhaApp() {
             const agent = String(data.agent ?? "");
             const state = data.state === "speaking" || data.state === "done" ? data.state : "idle";
             setSeats((current) => ({ ...current, [agent]: state }));
-          } else if (event === "message") setMessages((current) => [...current, data.message as A2AMessage]);
-          else if (event === "brief") {
+          } else if (event === "message") {
+            const message = data.message as A2AMessage;
+            setFeed((current) => [...current, { kind: "message", key: message.messageId, message }]);
+          } else if (event === "brief") {
             gotBrief = true;
             setBrief(data.brief as Brief);
-          } else if (event === "sponsor") setNotes((current) => [...current, data.note as SponsorNote]);
+          } else if (event === "sponsor") {
+            const note = data.note as SponsorNote;
+            setNotes((current) => [...current, note]);
+            if (note.state === "used" || note.state === "loaded" || note.state === "failed") {
+              setFeed((current) => [
+                ...current,
+                { kind: "sponsor", key: `${note.sponsor}-${note.at ?? current.length}-${note.seat ?? "run"}`, note },
+              ]);
+            }
+          }
           else if (event === "error") {
             serverError = true;
             setError(friendly(String(data.message ?? "")));
@@ -558,7 +589,7 @@ export function SabhaApp() {
   }, [brief]);
 
   const started = phase !== "idle";
-  const usedNotes = notes.filter((note) => note.state === "used");
+  const trail = useMemo(() => overlayTrail(baseline, notes), [baseline, notes]);
   const modeLabel = mode === "demo" ? "Recorded run" : mode === "keyless" ? "Keyless gather" : mode === "live" ? "Live council" : "";
   const active = COUNCIL.filter((agent) => working.has(agent.id));
   const nowLine =
@@ -712,6 +743,13 @@ export function SabhaApp() {
                     <b>{agent.hindi}</b>
                     <span className="seat-name">{agent.name}</span>
                     <p>{task}</p>
+                    <span className="seat-marks">
+                      {[...new Set(notes.filter((note) => note.seat === agent.id && (note.state === "used" || note.state === "loaded")).map((note) => note.sponsor))].map((sponsor) => (
+                        <span key={sponsor} className="seat-badge" data-testid={`badge-${agent.id}-${sponsor}`}>
+                          {sponsorMark(sponsor)}
+                        </span>
+                      ))}
+                    </span>
                   </div>
                 </li>
               );
@@ -719,8 +757,10 @@ export function SabhaApp() {
           </ol>
         </section>
 
+        <div ref={resultRef}>
+        <SponsorStrip trail={trail} />
         {started ? (
-          <div className="result" ref={resultRef}>
+          <div className="result">
             {error ? (
               <div className="alert" role="alert">
                 <div>
@@ -742,10 +782,14 @@ export function SabhaApp() {
                 </div>
                 {showThread ? (
                   <div className="thread" ref={threadRef}>
-                    {messages.length === 0 && running ? <p className="muted">Mukhiya is reading the question. Scouts are already fetching.</p> : null}
-                    {messages.map((message) => (
-                      <Bubble key={message.messageId} message={message} />
-                    ))}
+                    {feed.length === 0 && running ? <p className="muted">Mukhiya is reading the question. Scouts are already fetching.</p> : null}
+                    {feed.map((item) =>
+                      item.kind === "message" ? (
+                        <Bubble key={item.key} message={item.message} />
+                      ) : (
+                        <SponsorTick key={item.key} note={item.note} />
+                      ),
+                    )}
                   </div>
                 ) : null}
               </section>
@@ -850,11 +894,6 @@ export function SabhaApp() {
                         {exportError}
                       </p>
                     ) : null}
-                    {usedNotes.map((note) => (
-                      <p key={`${note.sponsor}-${note.detail}`} className="fine">
-                        {note.sponsor}: {note.detail}
-                      </p>
-                    ))}
                   </>
                 )}
               </aside>
@@ -887,6 +926,7 @@ export function SabhaApp() {
             </ol>
           </section>
         )}
+        </div>
       </main>
       <footer className="foot">
         <span>ShodhSabha. A brief you can decide from.</span>

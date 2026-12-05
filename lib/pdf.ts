@@ -79,6 +79,14 @@ export async function briefToPdf(brief: Brief): Promise<Uint8Array> {
     draw(`${index + 1}. [${citation.status}] ${citation.title}`, serif, 11);
     draw(citation.url, serif, 9, rgb(0.15, 0.25, 0.45));
   });
+  if (brief.sponsors?.length) {
+    y -= 8;
+    draw("Sponsor trail", serifBold, 13);
+    for (const item of brief.sponsors) {
+      const when = item.when ? ` At ${item.when}.` : "";
+      draw(`${item.name} (${item.state}).${when} ${item.detail}`, serif, 10);
+    }
+  }
   y -= 10;
   draw("Quotes were checked against the fetched page text. The score is not a forecast.", serif, 9, rgb(0.35, 0.28, 0.24));
 

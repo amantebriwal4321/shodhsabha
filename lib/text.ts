@@ -107,8 +107,37 @@ export function clip(value: string, max: number): string {
   return `${clean.slice(0, max - 1).trim()}…`;
 }
 
-export function firstSentence(value: string): string {
+function startsAtBoundary(value: string): boolean {
+  return /^[A-Z0-9]/.test(value) || /^["“][A-Z0-9]/.test(value);
+}
+
+function nextSentenceIndex(value: string): number {
+  const match = /[.!?]\s+([A-Z0-9])/.exec(value);
+  if (!match || match.index === undefined || match[1] === undefined) return -1;
+  return match.index + match[0].length - 1;
+}
+
+/**
+ * A fetched snippet sometimes opens mid-sentence (", facts) from a given story").
+ * Move to the next sentence when one is there, otherwise to the next word.
+ * The result stays a verbatim slice so the quote check can still find it.
+ */
+export function alignExcerpt(value: string): string {
   const clean = collapse(value);
+  if (clean.length < 24 || startsAtBoundary(clean)) return clean;
+  const next = nextSentenceIndex(clean);
+  if (next > 0 && clean.length - next >= 40) return clean.slice(next);
+  const broken = /^(?:[,;:)\]}"'`\s]*\S{0,24}\))\s+/.exec(clean);
+  if (broken && clean.length - broken[0].length >= 24) {
+    return alignExcerpt(clean.slice(broken[0].length));
+  }
+  const word = clean.search(/[A-Za-z0-9]/);
+  if (word > 0 && clean.length - word >= 24) return clean.slice(word);
+  return clean;
+}
+
+export function firstSentence(value: string): string {
+  const clean = alignExcerpt(collapse(value));
   const match = clean.match(/^(.{40,}?[.!?])\s/);
   if (match) return match[1];
   return clip(clean, 220);

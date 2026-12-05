@@ -1,4 +1,4 @@
-import { clip, collapse, decodeEntities, normalize, overlapRatio, questionTokens, searchTerms } from "./text";
+import { alignExcerpt, clip, collapse, decodeEntities, normalize, overlapRatio, questionTokens, searchTerms } from "./text";
 import type { SourceDoc, SourceKind } from "./types";
 
 const UA = "ShodhSabha/0.1 (research council demo; +https://github.com)";
@@ -34,10 +34,20 @@ async function fetchText(url: string, timeoutMs = 8000): Promise<string> {
  * question. The result is a verbatim slice of the text, so the quote check can
  * find it again in the fetched page.
  */
+function splitSentences(clean: string): string[] {
+  const masked = clean.replace(/\b(?:e\.g|i\.e|Mr|Mrs|Ms|Dr|vs|St|Fig|No|Jr|Sr|Prof|al)\./gi, (match) => `${match.slice(0, -1)}\u0001`);
+  const parts = masked.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) ?? [clean];
+  return parts.map((item) => item.replace(/\u0001/g, ".").trim()).filter(Boolean);
+}
+
 export function bestExcerpt(question: string, text: string, max = 380): string {
   const clean = collapse(text);
-  if (clean.length <= max) return clean;
-  const sentences = clean.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g)?.map((item) => item.trim()) ?? [clean];
+  const pick = (value: string) => {
+    const aligned = alignExcerpt(value);
+    return clean.includes(aligned) && aligned.length >= 24 ? aligned : value;
+  };
+  if (clean.length <= max) return pick(clean);
+  const sentences = splitSentences(clean);
   let best = { score: -1, text: clip(clean, max) };
   for (let i = 0; i < sentences.length; i++) {
     for (const span of [1, 2]) {
@@ -47,7 +57,7 @@ export function bestExcerpt(question: string, text: string, max = 380): string {
       if (score > best.score) best = { score, text: windowText };
     }
   }
-  return best.text;
+  return pick(best.text);
 }
 
 function tag(block: string, name: string): string {
@@ -317,7 +327,7 @@ export function parseDuckDuckGo(html: string): SourceDoc[] {
       kind: "web",
       title,
       url: href,
-      excerpt: clip(snippet, 320),
+      excerpt: clip(alignExcerpt(snippet), 320),
       text: snippet,
     });
     if (docs.length >= 3) break;
