@@ -270,6 +270,50 @@ test("greetings, gibberish, and a single word are not research questions", () =>
   assert.equal(researchQuestionError("   "), null);
 });
 
+test("small talk is not a research question", () => {
+  const bad = [
+    "hey how are you",
+    "how are you",
+    "hi how r u",
+    "whats up",
+    "who are you",
+    "hello how is it going",
+    "what is your name",
+    "how are you doing?",
+    "how are you today",
+    "how r u",
+    "how ru",
+    "how is it going",
+    "hows it going",
+    "what's up",
+    "wassup",
+    "how have you been",
+    "what are you",
+    "what can you do",
+    "are you there",
+    "are you ai",
+    "are you real?",
+    "are you a bot",
+    "nice to meet you",
+    "how's life",
+    "how's your day",
+    "good morning",
+    "good evening everyone",
+  ];
+  for (const sample of bad) {
+    assert.equal(researchQuestionError(sample), RESEARCH_QUESTION_ERROR, sample);
+  }
+  const good = [
+    "Is creatine safe?",
+    "How does intermittent fasting affect insulin?",
+    "What are the side effects of metformin",
+    "Does sleep affect memory",
+    "who discovered penicillin",
+    "are you supposed to stretch before running?",
+  ];
+  for (const sample of good) assert.equal(researchQuestionError(sample), null, sample);
+});
+
 test("interface copy has no em or en dashes", () => {
   const files = ["components/SabhaApp.tsx", "lib/decision.ts", "app/globals.css", "README.md"];
   for (const file of files) {
