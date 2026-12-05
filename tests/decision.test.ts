@@ -4,14 +4,16 @@ import { readFileSync } from "node:fs";
 import { enrichBrief, renderBrief } from "../lib/brief";
 import { clearCache, readCache, writeCache } from "../lib/cache";
 import {
+  applyRulings,
   confidenceCap,
   disagreementsFrom,
   evidenceOf,
   findingsFrom,
+  irrelevantClaimIds,
   stanceFrom,
 } from "../lib/decision";
-import { createGuard } from "../lib/guard";
-import { buildClaims, verifyClaims } from "../lib/verify";
+import { RESEARCH_QUESTION_ERROR, createGuard, researchQuestionError } from "../lib/guard";
+import { buildClaims, confidenceFrom, verifyClaims } from "../lib/verify";
 import type { Claim, SourceDoc } from "../lib/types";
 
 const paper = (over: Partial<SourceDoc> = {}): SourceDoc => ({
@@ -184,6 +186,88 @@ test("cache returns a finished brief and skips empty packets", () => {
   assert.equal(hit?.brief.confidence, 40);
   writeCache("empty one", { ...brief, citations: [], question: "empty one" }, [], 5_000);
   assert.equal(readCache("empty one", 5_100), null);
+});
+
+function creatineClaim(id: string): Claim {
+  return claim({
+    id,
+    sourceId: id,
+    kind: "arxiv",
+    title: `Creatine safety in healthy adults (${id})`,
+    url: `https://example.test/${id}`,
+    excerpt: "Creatine safety in healthy adults was observed in the reported trial sample.",
+    status: "verified",
+  });
+}
+
+test("a verified quote the skeptic marks irrelevant is not strong support", () => {
+  const question = "Is creatine safe for healthy adults?";
+  const claims = [creatineClaim("c1"), creatineClaim("c2"), creatineClaim("c3")];
+  for (const item of claims) assert.equal(evidenceOf(question, item).strength, "strong");
+  const packed = '```json\n{"prose":"c1 is not relevant, c2 does not answer the question, c3 is irrelevant."}\n```';
+  const rows = disagreementsFrom(question, claims, [packed]);
+  assert.equal(rows.length, 3);
+  assert.equal(rows.every((row) => row.ruling === "upheld"), true);
+  assert.doesNotMatch(rows.map((row) => row.skeptic).join("\n"), /```|prose/);
+  const blocked = irrelevantClaimIds(question, claims, [packed]);
+  assert.deepEqual([...blocked].sort(), ["c1", "c2", "c3"]);
+  const findings = applyRulings(findingsFrom(question, claims), blocked);
+  assert.equal(findings.every((finding) => finding.strength === "weak"), true);
+  const stance = stanceFrom(question, claims, findings, blocked);
+  assert.match(stance, /^Do not treat/);
+  assert.match(stance, /do not answer/i);
+  const open = confidenceFrom(claims, 0, question);
+  const shut = confidenceCap(stance, findings, confidenceFrom(claims, 0, question, blocked));
+  assert.ok(open >= 75, `unblocked score ${open}`);
+  assert.ok(shut <= 36, `blocked score ${shut}`);
+  assert.ok(shut < open);
+});
+
+test("a relevant verified quote stays strong when a neighbour does not answer", () => {
+  const question = "Is creatine safe for healthy adults?";
+  const claims = [creatineClaim("c1"), creatineClaim("c2"), creatineClaim("c3")];
+  const challenges = ["c2 is not relevant, c3 does not answer the question."];
+  const blocked = irrelevantClaimIds(question, claims, challenges);
+  assert.equal(blocked.has("c1"), false);
+  assert.equal(blocked.has("c2"), true);
+  assert.equal(blocked.has("c3"), true);
+  const findings = applyRulings(findingsFrom(question, claims), blocked);
+  assert.equal(findings.find((finding) => finding.id === "c1")?.strength, "strong");
+  assert.equal(findings.find((finding) => finding.id === "c2")?.strength, "weak");
+  assert.equal(findings.find((finding) => finding.id === "c3")?.strength, "weak");
+  const stance = stanceFrom(question, claims, findings, blocked);
+  assert.match(stance, /One strong source/);
+  const open = confidenceFrom(claims, 0, question);
+  const shut = confidenceFrom(claims, 0, question, blocked);
+  assert.ok(shut < open, `open ${open} shut ${shut}`);
+});
+
+test("a loose flag on a quote that answers is still overruled", () => {
+  const question = "Is creatine safe for healthy adults?";
+  const claims = [creatineClaim("c1")];
+  const line = "c1 is simply wrong and should be dropped.";
+  const rows = disagreementsFrom(question, claims, [line]);
+  assert.equal(rows[0]?.ruling, "overruled");
+  const blocked = irrelevantClaimIds(question, claims, [line]);
+  assert.equal(blocked.size, 0);
+  assert.equal(applyRulings(findingsFrom(question, claims), blocked)[0]?.strength, "strong");
+});
+
+test("greetings, gibberish, and a single word are not research questions", () => {
+  const bad = ["hey", "HEY", "HEY!!!", "hi", "hello", "hello!", "hello there", "test", "testing", "asdf", "qwerty", "ok", "thanks", "creatine", "???"];
+  for (const sample of bad) {
+    assert.equal(researchQuestionError(sample), RESEARCH_QUESTION_ERROR, sample);
+  }
+  const good = [
+    "Is creatine safe?",
+    "Does intermittent fasting work?",
+    "What does the latest evidence say about LLM hallucination fixes?",
+    "Is it worth opening a cloud kitchen in Koramangala?",
+    "What are the health effects of microplastics?",
+    "hey is creatine safe?",
+  ];
+  for (const sample of good) assert.equal(researchQuestionError(sample), null, sample);
+  assert.equal(researchQuestionError("   "), null);
 });
 
 test("interface copy has no em or en dashes", () => {

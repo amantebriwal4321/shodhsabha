@@ -164,6 +164,45 @@ export function parseJsonObject(text: string): Record<string, unknown> | null {
   }
 }
 
+function decodeJsonString(body: string): string {
+  const trimmed = body.replace(/"\s*\}?\s*$/, "");
+  try {
+    return JSON.parse(`"${trimmed}"`) as string;
+  } catch {
+    return trimmed.replace(/\\n/g, "\n").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+  }
+}
+
+function unwrapProse(value: string): string {
+  const parsed = parseJsonObject(value);
+  if (typeof parsed?.prose === "string" && parsed.prose.trim()) {
+    const start = value.indexOf("{");
+    const end = value.lastIndexOf("}");
+    if (start >= 0 && end > start) return `${value.slice(0, start)}${parsed.prose}${value.slice(end + 1)}`;
+    return parsed.prose;
+  }
+  const matched = /\{\s*"prose"\s*:\s*"((?:\\.|[^"\\])*)/.exec(value);
+  if (!matched || matched.index === undefined) return value;
+  const prose = decodeJsonString(matched[1]);
+  const tail = value.slice(matched.index + matched[0].length).replace(/^"\s*\}?/, "");
+  return `${value.slice(0, matched.index)}${prose}${tail}`;
+}
+
+/** Model seats are asked for {"prose":"..."}. The sabha should show that prose, never the fence. */
+export function readableMessage(value: string): string {
+  if (!value.includes("```") && !/"prose"\s*:/.test(value)) return value;
+  let text = value;
+  if (/```(?:json)?/i.test(text)) {
+    const closed = /```(?:json)?\s*([\s\S]*?)```/i;
+    text = closed.test(text)
+      ? text.replace(/```(?:json)?\s*([\s\S]*?)```/gi, (_, inner: string) => unwrapProse(inner))
+      : unwrapProse(text.replace(/```(?:json)?/gi, ""));
+  }
+  if (/"prose"\s*:/.test(text)) text = unwrapProse(text);
+  const cleaned = text.replace(/[ \t]+\n/g, "\n").trim();
+  return cleaned || value;
+}
+
 export function numbersIn(text: string): string[] {
   const found = text.match(/\d[\d,.]*/g) ?? [];
   return found.filter((item) => item.replace(/\D/g, "").length >= 2);

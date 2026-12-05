@@ -46,3 +46,149 @@ export function cleanQuestion(value: unknown): string | null {
   if (question.length < 3 || question.length > 500) return null;
   return question;
 }
+
+export const RESEARCH_QUESTION_ERROR =
+  "That is not a research question yet. Try one the council can look up, for example: Is creatine safe?";
+
+const AUX = new Set([
+  "a",
+  "an",
+  "the",
+  "of",
+  "for",
+  "in",
+  "on",
+  "to",
+  "and",
+  "or",
+  "with",
+  "from",
+  "about",
+  "into",
+  "than",
+  "then",
+  "that",
+  "this",
+  "these",
+  "those",
+  "it",
+  "its",
+  "if",
+  "as",
+  "at",
+  "by",
+  "not",
+  "no",
+  "yes",
+  "any",
+  "some",
+  "is",
+  "are",
+  "was",
+  "were",
+  "am",
+  "be",
+  "been",
+  "being",
+  "do",
+  "does",
+  "did",
+  "doing",
+  "can",
+  "could",
+  "should",
+  "would",
+  "will",
+  "may",
+  "might",
+  "must",
+  "what",
+  "why",
+  "how",
+  "when",
+  "where",
+  "who",
+  "whom",
+  "which",
+  "whose",
+  "there",
+  "here",
+  "just",
+  "really",
+  "very",
+  "please",
+  "pls",
+]);
+
+const FILLER = new Set([
+  "hi",
+  "hii",
+  "hey",
+  "heya",
+  "hello",
+  "hiya",
+  "yo",
+  "sup",
+  "howdy",
+  "hola",
+  "namaste",
+  "thanks",
+  "thank",
+  "thankyou",
+  "thx",
+  "ok",
+  "okay",
+  "test",
+  "testing",
+  "asdf",
+  "qwerty",
+  "foo",
+  "bar",
+  "baz",
+  "abc",
+  "xyz",
+  "lol",
+  "hmm",
+  "huh",
+  "blah",
+  "lorem",
+  "ipsum",
+]);
+
+const GREETING_LINE =
+  /^(?:hi+|hey+|hello+|helo+|heya|hiya|yo+|sup|howdy|hola|namaste|namaskar)$|^(?:hi+|hey+|hello+|heya|hiya|yo+|sup|howdy|hola)\s+(?:there|everyone|all|team|folks|guys|world|sabha|you|again)$|^(?:thanks|thank you|thankyou|thx|ty|ok|okay|k|cool|bye+|goodbye|cheers|wassup|whats up)$|^(?:good morning|good afternoon|good evening|good night)$|^(?:test|testing|foo|bar|baz|abc|xyz|lol+|lmao|hmm+|huh|blah)$|^(?:(?:asdf)+|(?:qwerty)+)$/;
+
+function canonQuestion(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function looksLikeGibberish(token: string): boolean {
+  if (FILLER.has(token)) return true;
+  if (/(.)\1{3,}/i.test(token)) return true;
+  if (token.length >= 4 && !/[aeiouy]/i.test(token)) return true;
+  if (/^(?:asdf|qwer|zxcv|hjkl|uiop)+$/i.test(token)) return true;
+  return false;
+}
+
+function asksSomething(original: string, text: string): boolean {
+  if (original.includes("?")) return true;
+  return /^(?:how|what|why|when|where|who|which|is|are|was|were|do|does|did|can|could|should|would|will|has|have|had|may|might)\b/.test(text);
+}
+
+/**
+ * Greetings, keyboard mash, and a single word are not research questions.
+ * Returns the message to show, or null when the council should run.
+ * Empty input returns null so the length check can keep its own message.
+ */
+export function researchQuestionError(value: string): string | null {
+  const text = canonQuestion(value);
+  if (!text) return value.trim() ? RESEARCH_QUESTION_ERROR : null;
+  if (GREETING_LINE.test(text)) return RESEARCH_QUESTION_ERROR;
+  const body = text.replace(/^(?:hi+|hey+|hello+|heya|hiya|yo+|sup|howdy|hola|namaste|please|pls)\s+/, "");
+  const tokens = body.split(" ").filter(Boolean);
+  const content = tokens.filter((token) => token.length > 2 && !AUX.has(token) && !FILLER.has(token));
+  const useful = content.filter((token) => !looksLikeGibberish(token));
+  if (useful.length === 0) return RESEARCH_QUESTION_ERROR;
+  if (!asksSomething(value, body) && useful.length < 2) return RESEARCH_QUESTION_ERROR;
+  return null;
+}

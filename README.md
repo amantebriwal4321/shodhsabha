@@ -72,7 +72,7 @@ The brief is built so a model cannot talk its way past the sources.
 
 ## How quality is measured
 
-Confidence is the share of quotes that matched the fetched text, weighted by status (verified 1, partial 0.45, rejected 0). It is then reduced when fewer than two quotes are verified, when the sources barely overlap the question's words, or when the model mentioned figures that are not in the packet. It is capped at 90. It is not a probability that the answer is right. It is a measure of how much of the brief you can trace back to a real page.
+Confidence is the share of quotes that matched the fetched text and still answer the question, weighted by status (verified 1, partial 0.45, rejected 0). A quote the skeptic showed does not answer the question is left out of that share, even when the quote check verified it. The score is then reduced when fewer than two quotes are verified, when the sources barely overlap the question's words, or when the model mentioned figures that are not in the packet. It is capped at 90. It is not a probability that the answer is right. It is a measure of how much of the brief you can trace back to a page that bears on the question.
 
 `npm test` covers the quote check, the excerpt selection, the parsers and the brief renderer.
 
